@@ -34,6 +34,7 @@ internal sealed class Settings
     public double WidgetOpacity { get; set; } = 0.84;
     public ScorePreferences Scores { get; set; } = new();
     public ReminderPreferences Reminders { get; set; } = new();
+    public TrackShelfState Shelf { get; set; } = new();
     public bool Light { get; set; }
     public string Scene { get; set; } = "Vinyl";
     public string? Clip { get; set; }
@@ -48,7 +49,7 @@ internal sealed class Settings
         if (!File.Exists(path)) return new Settings();
         var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path));
         if (settings?.Routines is null || settings.Routines.Any(r => r is null || !r.Valid) ||
-            settings.Scores is null || settings.Reminders?.Items == null ||
+            settings.Scores is null || settings.Shelf is null || settings.Reminders?.Items == null ||
             settings.Reminders.Items.Any(r => r is null || string.IsNullOrWhiteSpace(r.Message) ||
                 !Reminder.ValidInterval(r.IntervalMinutes)))
             throw new InvalidDataException("Invalid Melody settings or routine.");

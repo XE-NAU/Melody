@@ -1,8 +1,0 @@
-{
-  "schema": 1,
-  "appId": "com.metrolist.desktop",
-  "version": "14.2.1",
-  "platform": "windows",
-  "architecture": "x86_64",
-  "launcher": "Metrolist.exe"
-}

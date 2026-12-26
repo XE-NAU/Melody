@@ -31,6 +31,7 @@ internal static class Program
         Check(timer.TakeExpired(now.AddMinutes(2)) == null, "Cancelled timer fired");
         CheckWallpaper();
         CheckPreviousSettings();
+        CheckTrackShelf();
         CheckPlaybackAndClock(now);
         CheckDashboard(now);
         Console.WriteLine("Links, sleep timer and wallpaper recovery passed.");
@@ -88,7 +89,7 @@ internal static class Program
                 }
                 var browser = new BrowserMedia();
                 var sources = await browser.RefreshAsync();
-                Console.WriteLine($"Windows media API returned {sources.Count} supported sessions. Metrolist: {sources.Any(s => s.App == "Metrolist")}.");
+                Console.WriteLine($"Windows media API returned {sources.Count} supported sessions.");
                 if (args.Contains("--scores"))
                 {
                     foreach (var sport in new[] { "Cricket", "Soccer" })
@@ -164,6 +165,31 @@ internal static class Program
         Console.WriteLine("Previous settings import and Melody preference priority passed.");
     }
 
+    private static void CheckTrackShelf()
+    {
+        const string link = "https://music.youtube.com/watch?v=abc_12-ABCD";
+        var item = TrackShelfState.Create("Test", link + "&list=PL1234&si=discard");
+        Check(item?.Link == link, "Song link retained sharing parameters");
+        Check(TrackShelfState.TryNormalize("https://youtu.be/abc_12-ABCD?si=discard", out var shortLink) &&
+            shortLink == "https://www.youtube.com/watch?v=abc_12-ABCD", "Shared YouTube link");
+        Check(!TrackShelfState.TryNormalize("https://youtube.com.example.com/watch?v=abc_12-ABCD", out _) &&
+              !TrackShelfState.TryNormalize(link + "&v=wrong", out _), "Invalid queue target accepted");
+        var shelf = new TrackShelfState
+        {
+            Queue = [new("A", link), new("Duplicate", link + "&t=5"), new("Bad", "not music")],
+            Favorites = [new("Playlist", "https://music.youtube.com/playlist?list=PL1234&si=discard")]
+        };
+        var loaded = JsonSerializer.Deserialize<TrackShelfState>(JsonSerializer.Serialize(shelf))!;
+        Check(loaded.Queue.Single().Title == "A" &&
+            loaded.Favorites.Single().Link == "https://music.youtube.com/playlist?list=PL1234", "Queue persistence or deduplication");
+        var playlist = loaded.Favorites.Single().Link;
+        Check(TrackShelfState.MatchesPlayback(link, "abc_12-ABCD", null) &&
+              !TrackShelfState.MatchesPlayback(link, "differentId", null), "Manual track change must detach the Melody queue");
+        Check(TrackShelfState.MatchesPlayback(playlist, "abc_12-ABCD", "PL1234") &&
+              !TrackShelfState.MatchesPlayback(playlist, "abc_12-ABCD", null), "A single track cannot finish a playlist");
+        Console.WriteLine("Online tracks, saved playlists and share parameter removal passed.");
+    }
+
     private static void CheckPlaybackAndClock(DateTimeOffset now)
     {
         var countdown = new Countdown();
@@ -183,10 +209,13 @@ internal static class Program
         Check(MainWindow.FollowingTrack(2, 3, RepeatMode.List) == 0, "Queue did not wrap");
         Check(MainWindow.FollowingTrack(2, 3, RepeatMode.None) == null, "Queue wrapped with repeat off");
         Check(MainWindow.FollowingTrack(0, 3, RepeatMode.List) == 1, "Repeat queue blocked advancement");
-        Check(BrowserMedia.PlayerName(@"C:\Tools\Metrolist\Metrolist.exe") == "Metrolist" &&
-              BrowserMedia.PlayerName("Metrolist") == "Metrolist" &&
-              BrowserMedia.PlayerName("OtherPlayer.exe") == null, "Metrolist Windows session selection");
-        Console.WriteLine("Independent countdown, repeat modes and player selection passed.");
+        Check(OfflineMusic.Allowed(new Uri("https://example.org/demo.mp3")) &&
+            !OfflineMusic.Allowed(new Uri("https://music.youtube.com/demo.mp3")) &&
+            !OfflineMusic.Allowed(new Uri("https://example.org/file.exe")) &&
+            !OfflineMusic.Allowed(new Uri("http://example.org/file.wav")), "Direct audio download rules");
+        Check(OfflineMusic.MatchesAudio("RIFF1234WAVE"u8, ".wav") &&
+            !OfflineMusic.MatchesAudio("<html>Not audio"u8, ".mp3"), "File type mismatch");
+        Console.WriteLine("Independent countdown, repeat modes and offline file rules passed.");
     }
 
     private static void CheckDashboard(DateTimeOffset now)

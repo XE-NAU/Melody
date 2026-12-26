@@ -43,6 +43,15 @@ public partial class MainWindow : Window
             widget.CountdownToggle.Visibility = ClockTools.CanToggle ? Visibility.Visible : Visibility.Collapsed;
         };
         widget.End.Click += EndClick;
+        Shelf.Failed += ShowNotice;
+        Shelf.PlayRequested += (link, activate) => OpenOnline(link, fromQueue: true, activate: activate);
+        Shelf.Initialize(settings.Shelf, Save);
+        Google.Initialize(link => OpenOnline(link));
+        Google.QueueRequested += (name, link) =>
+        {
+            SelectPanel("QueuePanel");
+            Shelf.Enqueue(name, link);
+        };
         Google.RoutineRequested += (name, link) =>
         {
             if (RoutineLink.Text.Length > 0 && RoutineLink.Text != link &&
@@ -96,8 +105,6 @@ public partial class MainWindow : Window
         await RefreshMedia();
     }
 
-    private bool libraryInitialized;
-
     internal void OpenApp(string? page = null)
     {
         if (closing) return;
@@ -105,13 +112,6 @@ public partial class MainWindow : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-    }
-
-    private void BrowserExpanded(object sender, RoutedEventArgs e)
-    {
-        if (libraryInitialized) return;
-        libraryInitialized = true;
-        Google.Initialize(url => OpenLink(url));
     }
 
     internal void SetWidgetVisible(bool visible, bool persist = true)
@@ -181,9 +181,11 @@ public partial class MainWindow : Window
         }
         closing = true;
         clock.Stop();
+        downloading?.Cancel();
         ClockTools.Stop();
         Sports.Stop();
         Reminders.Stop();
+        onlinePlayer?.Close();
         player.Close();
         try
         {
@@ -414,7 +416,7 @@ public partial class MainWindow : Window
             ShowNotice("Choose a replacement video under Style first.");
             return;
         }
-        if (routine.Link.Length > 0 && !LaunchMetrolist(routine.Link)) return;
+        if (routine.Link.Length > 0 && !OpenOnline(routine.Link)) return;
         var errors = new List<string>();
         foreach (string path in routine.Apps ?? [])
         {

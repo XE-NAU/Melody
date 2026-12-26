@@ -1,0 +1,37 @@
+<Window x:Class="Melody.OnlinePlayer"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Melody • YouTube Music" Width="1120" Height="760" MinWidth="780" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Surface}"
+        Foreground="{DynamicResource Ink}" Loaded="PlayerLoaded">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Rail}" Padding="14,10">
+            <DockPanel>
+                <StackPanel x:Name="Navigation" Orientation="Horizontal" IsEnabled="False" Margin="0,0,16,0">
+                    <Button x:Name="Back" Content="&#xE72B;" Style="{StaticResource Glyph}" Click="BackClick"
+                            ToolTip="Back" AutomationProperties.Name="Back" IsEnabled="False"/>
+                    <Button x:Name="Forward" Content="&#xE72A;" Style="{StaticResource Glyph}" Click="ForwardClick"
+                            ToolTip="Forward" AutomationProperties.Name="Forward" IsEnabled="False"/>
+                    <Button Content="&#xE72C;" Style="{StaticResource Glyph}" Click="ReloadClick"
+                            ToolTip="Reload" AutomationProperties.Name="Reload"/>
+                    <Button Content="Home" Style="{StaticResource Primary}" Click="HomeClick" Margin="10,0,6,0"/>
+                    <Button Content="Library" Click="LibraryClick"/>
+                    <Button Content="+ Queue" Click="EnqueueClick" Margin="6,0,0,0" ToolTip="Add this track or playlist to Melody"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="Site" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" Text="Opening YouTube Music…"/>
+                    <TextBlock Style="{StaticResource Detail}" Margin="0,2,0,0"
+                               Text="Use the site’s Sign in for your library. Google may restrict sign-in in this window."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Top" x:Name="Notice" Visibility="Collapsed"
+                Background="{DynamicResource Inset}" Padding="16,10">
+            <TextBlock x:Name="Message" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite"/>
+        </Border>
+        <wv:WebView2 x:Name="Browser"/>
+    </DockPanel>
+</Window>

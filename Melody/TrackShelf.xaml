@@ -1,0 +1,79 @@
+<UserControl x:Class="Melody.TrackShelf"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource Ink}">
+    <Border Background="{DynamicResource Rail}" Padding="16,14" CornerRadius="18">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,12">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="Previous" Style="{StaticResource Glyph}" Content="&#xE892;"
+                            AutomationProperties.Name="Previous in queue" ToolTip="Previous in queue" Click="PreviousClick"/>
+                    <Button x:Name="Next" Style="{StaticResource Glyph}" Content="&#xE893;"
+                            AutomationProperties.Name="Next in queue" ToolTip="Next in queue" Click="NextClick"/>
+                    <Button x:Name="ClearQueue" Content="Clear queue" Margin="6,0,0,0" Click="ClearClick"
+                            ToolTip="Remove all queued links without changing your saved links"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="QueueTab" Click="QueueClick" FontWeight="SemiBold"/>
+                    <Button x:Name="SavedTab" Click="SavedClick" FontWeight="SemiBold" Margin="4,0,0,0"/>
+                </StackPanel>
+            </DockPanel>
+            <Grid KeyDown="InputKeyDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.7*"/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="YouTube or YouTube Music link" Style="{StaticResource Detail}" Margin="0,0,0,4"/>
+                    <TextBox x:Name="LinkInput" AutomationProperties.Name="YouTube or YouTube Music link"
+                             ToolTip="Paste an https:// track, Short or playlist link"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="8,0">
+                    <TextBlock Text="Label (optional)" Style="{StaticResource Detail}" Margin="0,0,0,4"/>
+                    <TextBox x:Name="LabelInput" MaxLength="150" AutomationProperties.Name="Optional label"/>
+                </StackPanel>
+                <Button Grid.Column="2" Content="Add to queue" Style="{StaticResource Primary}"
+                        VerticalAlignment="Bottom" Click="AddClick"/>
+            </Grid>
+            <TextBlock Style="{StaticResource Detail}" Margin="0,8,0,2"
+                       Text="Playback needs internet. Melody keeps links and labels, not audio."/>
+            <TextBlock x:Name="Empty" Style="{StaticResource Detail}" Margin="0,12,0,2"/>
+            <ItemsControl x:Name="Rows">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource Surface}" CornerRadius="12" Padding="6,7,10,7"
+                                Margin="0,7,0,0" BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Current}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Style="{StaticResource Glyph}" Content="&#xE768;"
+                                        Foreground="{DynamicResource Accent}" VerticalAlignment="Center"
+                                        Tag="{Binding Item}" Click="PlayClick" ToolTip="{Binding PlayAction}"
+                                        AutomationProperties.Name="{Binding PlayAction}"/>
+                                <Button DockPanel.Dock="Right" Content="{Binding QueueAction}" Margin="6,0,0,0"
+                                        Click="ChangeQueueClick" Tag="{Binding Item}" IsEnabled="{Binding CanChangeQueue}"
+                                        VerticalAlignment="Center"/>
+                                <Button DockPanel.Dock="Right" Content="{Binding SaveAction}" Tag="{Binding Item}"
+                                        Click="FavoriteClick" VerticalAlignment="Center"/>
+                                <StackPanel Margin="6,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Item.Title}" FontWeight="SemiBold"
+                                               ToolTip="{Binding Item.Title}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Detail}" Margin="0,2,0,0"
+                                               TextWrapping="NoWrap" ToolTip="{Binding Item.Link}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </Border>
+</UserControl>

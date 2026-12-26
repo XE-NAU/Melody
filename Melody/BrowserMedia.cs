@@ -39,15 +39,12 @@ internal sealed class BrowserMedia
         }
 
         _ids = ids;
-        return sources.OrderByDescending(source => source.Playing)
-            .ThenByDescending(source => source.App == "Metrolist" && source.Title.Length > 0).ToArray();
+        return sources.OrderByDescending(source => source.Playing).ToArray();
     }
 
     internal static string? PlayerName(string appId)
     {
         var name = appId[(appId.LastIndexOf('\\') + 1)..].Split('_', '!')[0].ToLowerInvariant();
-        if (name is "metrolist" or "metrolist.exe" or "metrolist desktop" or "metrolist-desktop" or "com.metrolist"
-            || name.StartsWith("com.metrolist.", StringComparison.Ordinal)) return "Metrolist";
         return name switch
         {
             "msedge" or "msedge.exe" or "microsoft edge" or "microsoft.microsoftedge" => "Edge",

@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -14,11 +12,19 @@ public partial class MainWindow
 {
     private const string LibraryUrl = "https://music.youtube.com/library";
     private const string Local = "local";
+    private const string Online = "online";
+    private OnlinePlayer? onlinePlayer;
+    private string onlineTitle = "";
+    private string onlineArtist = "";
+    private bool onlinePlaying;
+    private bool onlineRepeat;
+    private double onlinePosition;
+    private double onlineDuration;
     private readonly BrowserMedia browser = new();
     private readonly MediaPlayer player = new();
     private readonly SleepTimer timer = new();
     private IReadOnlyList<MediaSource> sessions = [];
-    private string? selectedId;
+    private string? selectedId = Online;
     private string[] queue = [];
     private int index;
     private bool localPlaying;
@@ -87,6 +93,12 @@ public partial class MainWindow
 
     private async void LoopClick(object sender, RoutedEventArgs e)
     {
+        if (selectedId == Online)
+        {
+            if (onlinePlayer == null) ShowNotice("Start an online track before turning on repeat.");
+            else await OnlineCommand("repeat");
+            return;
+        }
         if (selectedId == Local)
         {
             localRepeat = NextMode(localRepeat);
@@ -101,12 +113,7 @@ public partial class MainWindow
         }
         if (Selected is not { Repeat: { } mode } source)
         {
-            if (Selected is null || Selected.App == "Metrolist")
-            {
-                if (LaunchMetrolist(null, preserveSelection: true))
-                    ShowNotice("In Metrolist, press R outside text fields to cycle repeat off, queue and track.");
-            }
-            else ShowNotice("This player does not expose repeat to Windows. Use repeat in the player.");
+            ShowNotice("This player does not expose repeat to Windows. Use repeat in the player.");
             return;
         }
         try
@@ -122,17 +129,19 @@ public partial class MainWindow
         if (Seek.IsMouseCaptureWithin) return;
         var source = Selected;
         var local = selectedId == Local;
-        var end = local && player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan :
+        bool online = selectedId == Online;
+        var end = online ? TimeSpan.FromSeconds(onlineDuration) :
+            local && player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan :
             source?.Timeline.EndTime ?? TimeSpan.Zero;
         Timeline.Visibility = end > TimeSpan.Zero ? Visibility.Visible : Visibility.Collapsed;
         if (end <= TimeSpan.Zero) return;
-        var position = local ? player.Position : source!.Timeline.Position;
-        if (!local && source!.Playing && source.Timeline.LastUpdatedTime != default)
+        var position = online ? TimeSpan.FromSeconds(onlinePosition) : local ? player.Position : source!.Timeline.Position;
+        if (!local && !online && source!.Playing && source.Timeline.LastUpdatedTime != default)
         {
             var offset = DateTimeOffset.UtcNow - source.Timeline.LastUpdatedTime;
             if (offset > TimeSpan.Zero && offset < end) position += offset;
         }
-        Seek.IsEnabled = local || source?.CanSeek == true;
+        Seek.IsEnabled = online || local || source?.CanSeek == true;
         Seek.Maximum = end.TotalSeconds;
         Seek.Value = Math.Clamp(position.TotalSeconds, 0, end.TotalSeconds);
         Elapsed.Text = FormatTime(TimeSpan.FromSeconds(Seek.Value));
@@ -154,7 +163,8 @@ public partial class MainWindow
         var position = TimeSpan.FromSeconds(Seek.Value);
         try
         {
-            if (selectedId == Local) player.Position = position;
+            if (selectedId == Online) await OnlineCommand("seek", position.TotalSeconds);
+            else if (selectedId == Local) player.Position = position;
             else if (Selected is { CanSeek: true } source && !await source.SeekAsync(position))
                 ShowNotice("This player could not seek to that position.");
         }
@@ -168,7 +178,8 @@ public partial class MainWindow
         UpdateTimer();
         if (expired != null) await ExpireTimer(expired);
         pollNext = !pollNext;
-        if (pollNext && !closing && (selectedId != Local || LibraryPanel.IsVisible || timer.Target is not (null or Local)))
+        if (pollNext && !closing && (selectedId is not (Local or Online) || LibraryPanel.IsVisible ||
+            timer.Target is not (null or Local or Online)))
             await RefreshMedia();
     }
 
@@ -203,10 +214,10 @@ public partial class MainWindow
     private void UpdateChoices()
     {
         if (Sources.IsDropDownOpen) return;
-        var choices = new List<Choice> { new(null, "Automatic / active player") };
+        var choices = new List<Choice> { new(Online, "Melody / online music"), new(null, "Active browser session") };
         choices.AddRange(sessions.Select(s => new Choice(s.Id, $"{s.App} - {s.Title}")));
         if (selectedId == Local) choices.Add(new(Local, "Local files"));
-        else if (selectedId != null && Selected is null) choices.Add(new(selectedId, "Session ended / choose another"));
+        else if (selectedId is not (null or Online) && Selected is null) choices.Add(new(selectedId, "Session ended / choose another"));
         if (Sources.Items.Cast<Choice>().SequenceEqual(choices) &&
             Sources.SelectedItem is Choice current && current.Id == selectedId) return;
         rebuilding = true;
@@ -219,6 +230,7 @@ public partial class MainWindow
     {
         if (rebuilding || Sources.SelectedItem is not Choice choice || choice.Id == selectedId) return;
         StopLocal();
+        if (choice.Id != Online) onlinePlayer?.Close();
         selectedId = choice.Id;
         ShowNotice("");
         RenderPlayback();
@@ -228,29 +240,30 @@ public partial class MainWindow
     {
         var session = Selected;
         bool local = selectedId == Local;
-        bool playing = local ? localPlaying : session?.Playing == true;
-        SourceLabel.Text = local ? "Local files" : session?.App ?? "Desktop player";
-        Track.Text = local ? Path.GetFileNameWithoutExtension(queue[index])
-            : session is null ? "Ready to listen" : string.IsNullOrWhiteSpace(session.Title) ? session.App : session.Title;
-        Artist.Text = local ? $"File {index + 1} of {queue.Length}"
-            : session is null ? "Open Metrolist or choose a local file"
-            : string.IsNullOrWhiteSpace(session.Artist) ? session.App : session.Artist;
+        bool online = selectedId == Online;
+        bool playing = online ? onlinePlaying : local ? localPlaying : session?.Playing == true;
+        SourceLabel.Text = online ? "Melody  /  YouTube Music" : local ? "Local files" : session?.App ?? "Browser";
+        Track.Text = online ? (onlineTitle.Length > 0 ? onlineTitle : "Ready to listen") :
+            local ? Path.GetFileNameWithoutExtension(queue[index]) :
+            session is null ? "No active session" : string.IsNullOrWhiteSpace(session.Title) ? session.App : session.Title;
+        Artist.Text = online ? (onlineTitle.Length > 0 ? onlineArtist : "Search for a song or open your library") :
+            local ? $"File {index + 1} of {queue.Length}" :
+            session is null ? "Choose a playback source" : string.IsNullOrWhiteSpace(session.Artist) ? session.App : session.Artist;
         Play.Content = playing ? "\uE769" : "\uE768";
-        Play.ToolTip = playing ? "Pause" : !local && session == null ? "Open Metrolist" : "Play";
-        var repeat = local ? localRepeat : session?.Repeat;
+        Play.ToolTip = playing ? "Pause" : online && onlinePlayer == null ? "Open Melody player" : "Play";
+        var repeat = online ? onlineRepeat ? RepeatMode.Track : RepeatMode.None : local ? localRepeat : session?.Repeat;
         Loop.Content = widget.Loop.Content = repeat == RepeatMode.Track ? "\uE8ED" : "\uE8EE";
         Loop.ToolTip = widget.Loop.ToolTip = repeat switch
         {
             RepeatMode.None => "Repeat off",
             RepeatMode.List => "Repeat queue",
             RepeatMode.Track => "Repeat one",
-            _ when session == null || session.App == "Metrolist" => "Open Metrolist and press R to change repeat",
             _ => "Change repeat in the player"
         };
         var loopColor = repeat is RepeatMode.Track or RepeatMode.List ? "Accent" : "Muted";
         Loop.SetResourceReference(ForegroundProperty, loopColor);
         widget.Loop.SetResourceReference(ForegroundProperty, loopColor);
-        Previous.IsEnabled = Next.IsEnabled = !commanding && (local || session != null);
+        Previous.IsEnabled = Next.IsEnabled = !commanding && (onlinePlayer != null || local || session != null);
         Play.IsEnabled = !commanding;
         Art.SetPlaying(playing);
         widget.TitleLine.Text = Track.Text;
@@ -267,6 +280,14 @@ public partial class MainWindow
     private async void TransportClick(object sender, RoutedEventArgs e)
     {
         ShowNotice("");
+        if (selectedId == Online)
+        {
+            if (onlinePlayer == null) OpenOnline("");
+            else if (sender == Play) await OnlineCommand("toggle");
+            else if (!Shelf.Advance(sender == Next ? 1 : -1))
+                await OnlineCommand(sender == Next ? "next" : "previous");
+            return;
+        }
         if (selectedId == Local)
         {
             if (sender == Play)
@@ -281,7 +302,7 @@ public partial class MainWindow
         }
         if (Selected is not { } source)
         {
-            LaunchMetrolist(null);
+            ShowNotice("Select an active browser session or switch to Melody in Files & sources.");
             return;
         }
         commanding = true;
@@ -304,8 +325,8 @@ public partial class MainWindow
         }
     }
 
-    private void LibraryClick(object sender, RoutedEventArgs e) => OpenLink(LibraryUrl);
-    private void RecommendationsClick(object sender, RoutedEventArgs e) => OpenLink("https://music.youtube.com/");
+    private void LibraryClick(object sender, RoutedEventArgs e) => OpenOnline(LibraryUrl);
+    private void RecommendationsClick(object sender, RoutedEventArgs e) => OpenOnline("https://music.youtube.com/");
     private void SearchClick(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(Query.Text))
@@ -313,74 +334,96 @@ public partial class MainWindow
             ShowNotice("Enter an artist, song or album to search on YouTube Music.");
             return;
         }
-        OpenLink("https://music.youtube.com/search?q=" + Uri.EscapeDataString(Query.Text.Trim()));
+        var text = Query.Text.Trim();
+        OpenOnline(Uri.TryCreate(text, UriKind.Absolute, out _) ? text :
+            "https://music.youtube.com/search?q=" + Uri.EscapeDataString(text));
     }
 
     private void SearchKey(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Enter) SearchClick(sender, e);
     }
-    private void LinkClick(object sender, RoutedEventArgs e) => LaunchMetrolist(Link.Text.Trim());
-    private void OpenPlayerClick(object sender, RoutedEventArgs e) => LaunchMetrolist(null);
-
-    private bool LaunchMetrolist(string? link, bool preserveSelection = false)
+    private void LinkClick(object sender, RoutedEventArgs e)
     {
-        if (link != null && !YouTube.ValidLink(link))
+        if (!TrackShelfState.TryNormalize(Link.Text.Trim(), out var link))
+        {
+            ShowNotice("Paste a full YouTube or YouTube Music track or playlist link.");
+            return;
+        }
+        OpenOnline(link);
+    }
+
+    private void OpenPlayerClick(object sender, RoutedEventArgs e) => OpenOnline("");
+
+    private bool OpenOnline(string link, bool fromQueue = false, bool activate = true)
+    {
+        if (link.Length > 0 && !YouTube.ValidLink(link))
         {
             ShowNotice("Paste a full https:// YouTube or YouTube Music track or playlist link.");
             return false;
         }
-        // Single-file publish extracts the runtime elsewhere. Use the installed exe location.
-        string folder = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "Metrolist");
-        var start = new ProcessStartInfo(Path.Combine(folder, "Metrolist.exe")) { WorkingDirectory = folder };
-        if (!File.Exists(start.FileName))
-        {
-            ShowNotice("Metrolist not found. Keep the Metrolist folder beside Melody.exe in dist.");
-            return false;
-        }
-        if (link != null) start.ArgumentList.Add(new Uri(link).AbsoluteUri);
-        try
-        {
-            using var process = Process.Start(start);
-        }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException)
-        {
-            ShowNotice($"Could not launch Metrolist: {error.Message}");
-            return false;
-        }
-        if (!preserveSelection)
-        {
-            StopLocal();
-            selectedId = null;
-            UpdateChoices();
-            RenderPlayback();
-        }
+        if (!fromQueue && link.Length > 0) Shelf.DetachPlayback();
         ShowNotice("");
+        if (onlinePlayer == null)
+        {
+            var window = new OnlinePlayer();
+            onlinePlayer = window;
+            window.Failed += ShowNotice;
+            window.QueueRequested += (title, url) =>
+            {
+                OpenApp("QueuePanel");
+                Shelf.Enqueue(title, url);
+            };
+            window.PlaybackChanged += (title, artist, playing, position, duration, repeat) =>
+            {
+                if (window != onlinePlayer || closing) return;
+                onlineTitle = title;
+                onlineArtist = artist;
+                onlinePlaying = playing;
+                onlineRepeat = repeat;
+                onlineDuration = double.IsFinite(duration) && duration is > 0 and < 31536000 ? duration : 0;
+                onlinePosition = double.IsFinite(position) ? Math.Clamp(position, 0, onlineDuration) : 0;
+                RenderPlayback();
+            };
+            window.TrackEnded += id => !closing && window == onlinePlayer && !onlineRepeat && Shelf.FinishTrack(id);
+            window.TrackChanged += Shelf.ObservePlayback;
+            window.Closed += (_, _) =>
+            {
+                onlinePlayer = null;
+                ShowPlayer.Visibility = Visibility.Collapsed;
+                onlineTitle = onlineArtist = "";
+                onlinePosition = onlineDuration = 0;
+                onlinePlaying = onlineRepeat = false;
+                Shelf.DetachPlayback();
+                if (timer.Target == Online)
+                {
+                    timer.Cancel();
+                    UpdateTimer();
+                }
+                if (!closing) RenderPlayback();
+            };
+            ShowPlayer.Visibility = Visibility.Visible;
+        }
+        StopLocal();
+        selectedId = Online;
+        onlinePlayer.Open(link, activate);
+        UpdateChoices();
+        RenderPlayback();
         return true;
     }
 
-    private bool OpenLink(string url)
+    private async Task OnlineCommand(string command, double value = 0)
     {
-        if (!YouTube.ValidLink(url))
-        {
-            ShowNotice("Paste a full https:// YouTube or YouTube Music link.");
-            return false;
-        }
+        if (onlinePlayer is not { } window) return;
         try
         {
-            Process.Start(new ProcessStartInfo(new Uri(url).AbsoluteUri) { UseShellExecute = true });
+            var error = await window.CommandAsync(command, value);
+            if (window == onlinePlayer && !closing) ShowNotice(error ?? "");
         }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+        catch (Exception error) when (MediaError(error))
         {
-            ShowNotice($"Could not open your browser: {error.Message}");
-            return false;
+            if (!closing) ShowNotice($"Online playback unavailable: {error.Message}");
         }
-        StopLocal();
-        selectedId = null;
-        UpdateChoices();
-        RenderPlayback();
-        ShowNotice("");
-        return true;
     }
 
     private void StopLocal()
@@ -404,9 +447,15 @@ public partial class MainWindow
             Filter = "Music and video|*.mp3;*.wav;*.m4a;*.aac;*.wma;*.mp4;*.m4v;*.wmv;*.avi;*.mov"
         };
         if (dialog.ShowDialog(this) != true) return;
+        StartLocalQueue(dialog.FileNames);
+    }
+
+    private void StartLocalQueue(string[] files)
+    {
         StopLocal();
+        onlinePlayer?.Close();
         selectedId = Local;
-        queue = dialog.FileNames;
+        queue = files;
         UpdateChoices();
         PlayLocal(0);
     }
@@ -431,7 +480,7 @@ public partial class MainWindow
 
     private void StartClick(object sender, RoutedEventArgs e)
     {
-        string? target = selectedId == Local ? Local : Selected?.Id;
+        string? target = selectedId == Online && onlinePlayer != null ? Online : selectedId == Local ? Local : Selected?.Id;
         if (target is null)
         {
             ShowNotice("Play something first so the timer knows which player to pause.");
@@ -463,7 +512,7 @@ public partial class MainWindow
             return;
         }
         var remaining = deadline - DateTimeOffset.UtcNow;
-        var source = timer.Target == Local ? "Local audio" :
+        var source = timer.Target == Online ? "Melody online" : timer.Target == Local ? "Local audio" :
             sessions.FirstOrDefault(s => s.Id == timer.Target)?.App ?? "Original session";
         SleepOptions.Header = $"Sleep timer for music  /  {FormatTime(remaining)}";
         TimerInfo.Text = $"{source} will pause at {deadline.ToLocalTime():t}. Keep Melody open.";
@@ -473,6 +522,11 @@ public partial class MainWindow
     private async Task ExpireTimer(string target)
     {
         EndRoutine();
+        if (target == Online)
+        {
+            await OnlineCommand("pause");
+            return;
+        }
         if (target == Local && selectedId == Local)
         {
             player.Pause();

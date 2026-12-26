@@ -16,9 +16,9 @@ namespace Melody;
 
 internal sealed class GoogleLibrary
 {
-    internal enum Collection { Likes, Playlists, Tracks }
+    internal enum Collection { Likes, Playlists, Tracks, Search }
     internal sealed record Entry(string Id, string Title, string Detail, bool IsPlaylist = false, bool IsMusic = false,
-        string? Channel = null, string? Playlist = null)
+        string? Channel = null, string? Playlist = null, Uri? Thumbnail = null)
     {
         public string Link => "https://www.youtube.com/" + (IsPlaylist ? "playlist?list=" : "watch?v=") +
             Uri.EscapeDataString(Id) + (Playlist == null ? "" : "&list=" + Uri.EscapeDataString(Playlist));
@@ -27,12 +27,17 @@ internal sealed class GoogleLibrary
     private sealed record Grant(string ClientId, string? Secret, string RefreshToken);
 
     private const string Scope = "https://www.googleapis.com/auth/youtube.readonly";
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, MaxConnectionsPerServer = 6
+    })
     {
         Timeout = TimeSpan.FromSeconds(25)
     };
     private static readonly string Store = Settings.ExistingPath(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "google.dat");
+    internal static readonly string ClientPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Melody", "client.json");
     private Grant? _grant;
     private string? _access;
     private DateTimeOffset _expires;
@@ -234,13 +239,17 @@ internal sealed class GoogleLibrary
         }
     }
 
-    internal async Task<Page> ReadAsync(Collection source, string? playlist, string? token, CancellationToken cancel)
+    internal async Task<Page> ReadAsync(Collection source, string? playlist, string? token, CancellationToken cancel,
+        string? search = null)
     {
         var query = source switch
         {
             Collection.Playlists => "playlists?mine=true&part=snippet,contentDetails",
             Collection.Tracks => "playlistItems?part=contentDetails&playlistId=" + Uri.EscapeDataString(playlist!),
-            _ => "videos?myRating=like&part=snippet"
+            Collection.Search when !string.IsNullOrWhiteSpace(search) =>
+                "search?part=snippet&type=video&videoCategoryId=10&q=" + Uri.EscapeDataString(search),
+            Collection.Likes => "videos?myRating=like&part=snippet",
+            _ => throw new InvalidOperationException("Enter a song or artist to search.")
         };
         query += "&maxResults=50";
         if (token != null) query += "&pageToken=" + Uri.EscapeDataString(token);
@@ -262,9 +271,22 @@ internal sealed class GoogleLibrary
             }
         }
         else if (source == Collection.Playlists)
-            entries = items.Select(i => new Entry(i.GetProperty("id").GetString()!,
-                Text(i.GetProperty("snippet"), "title") ?? "Untitled playlist",
-                $"{i.GetProperty("contentDetails").GetProperty("itemCount")} videos", true)).ToArray();
+            entries = items.Select(i =>
+            {
+                var snippet = i.GetProperty("snippet");
+                var count = i.GetProperty("contentDetails").GetProperty("itemCount").GetInt32();
+                return new Entry(i.GetProperty("id").GetString()!, Text(snippet, "title") ?? "Untitled playlist",
+                    count == 1 ? "1 video" : $"{count:N0} videos", IsPlaylist: true, Thumbnail: Thumbnail(snippet));
+            }).ToArray();
+        else if (source == Collection.Search)
+            entries = items.Select(i =>
+            {
+                var snippet = i.GetProperty("snippet");
+                return new Entry(i.GetProperty("id").GetProperty("videoId").GetString()!,
+                    WebUtility.HtmlDecode(Text(snippet, "title") ?? "Untitled video"),
+                    WebUtility.HtmlDecode(Text(snippet, "channelTitle") ?? "YouTube"), IsMusic: true,
+                    Channel: Text(snippet, "channelId"), Thumbnail: Thumbnail(snippet));
+            }).ToArray();
         else entries = items.Select(Video).ToArray();
         return new Page(entries, Text(root, "prevPageToken"), Text(root, "nextPageToken"));
     }
@@ -299,8 +321,23 @@ internal sealed class GoogleLibrary
         var snippet = item.GetProperty("snippet");
         return new Entry(item.GetProperty("id").GetString()!, Text(snippet, "title") ?? "Untitled video",
             Text(snippet, "channelTitle") ?? "YouTube", IsMusic: Text(snippet, "categoryId") == "10",
-            Channel: Text(snippet, "channelId"));
+            Channel: Text(snippet, "channelId"), Thumbnail: Thumbnail(snippet));
     }
+
+    private static Uri? Thumbnail(JsonElement snippet)
+    {
+        if (!snippet.TryGetProperty("thumbnails", out var sizes) || sizes.ValueKind != JsonValueKind.Object) return null;
+        foreach (var size in new[] { "medium", "default", "high" })
+            if (sizes.TryGetProperty(size, out var image) && Uri.TryCreate(Text(image, "url"), UriKind.Absolute, out var uri)
+                && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
+                && uri.Host.EndsWith(".ytimg.com", StringComparison.OrdinalIgnoreCase))
+                return uri;
+        return null;
+    }
+
+    // Thumbnails are public metadata URLs. Never send the API bearer token or browser cookies to the CDN.
+    internal static Task<byte[]> ReadThumbnailAsync(Uri thumbnail, CancellationToken cancel) =>
+        Http.GetByteArrayAsync(thumbnail, cancel);
 
     private static string? Text(JsonElement item, string key) =>
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value)
