@@ -1,0 +1,54 @@
+<UserControl x:Class="Melody.ScoresPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Ink}">
+    <StackPanel>
+        <CheckBox x:Name="EnabledBox" Content="Show scores on my widget" FontWeight="SemiBold"
+                  Foreground="{DynamicResource Ink}"/>
+        <TextBlock Style="{DynamicResource Detail}" Margin="0,6,0,16"
+                   Text="ESPN scores refresh every 2 minutes while enabled. Matches rotate every 12 seconds. Click a score to skip ahead."/>
+        <StackPanel x:Name="Options" Visibility="Collapsed">
+            <WrapPanel Margin="0,0,0,14">
+                <CheckBox x:Name="CricketBox" Content="Cricket" Margin="0,0,20,0"
+                          Foreground="{DynamicResource Ink}"/>
+                <CheckBox x:Name="SoccerBox" Content="Soccer" Foreground="{DynamicResource Ink}"/>
+            </WrapPanel>
+            <Border Background="{DynamicResource Rail}" CornerRadius="14" Padding="14">
+                <StackPanel>
+                    <DockPanel>
+                        <Button x:Name="NextButton" DockPanel.Dock="Right" Content="Next match" Click="NextClick"
+                                VerticalAlignment="Center" Style="{DynamicResource Primary}" Margin="12,0,0,0"/>
+                        <TextBlock x:Name="Preview" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <TextBlock x:Name="MatchDetail" Style="{DynamicResource Detail}" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="FeedStatus" Style="{DynamicResource Detail}" Foreground="{DynamicResource Accent}"
+                               Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+            <DockPanel Margin="0,18,0,4">
+                <Button x:Name="ClearButton" Content="Clear picks" DockPanel.Dock="Right" Click="ClearClick"/>
+                <TextBlock Text="Teams to follow" FontWeight="SemiBold"/>
+            </DockPanel>
+            <TextBlock Style="{DynamicResource Detail}" Margin="0,0,0,10"
+                       Text="Pick teams from the current schedule. With no picks for a sport, all its matches appear. Times are local."/>
+            <TextBox x:Name="SearchBox" AutomationProperties.Name="Find a team" TextChanged="SearchChanged"
+                     ToolTip="Search by team name or abbreviation" Background="{DynamicResource Inset}"/>
+            <TextBlock Style="{DynamicResource Detail}" Text="Search by team name or abbreviation." Margin="0,4,0,10"/>
+            <UniformGrid Rows="1">
+                <StackPanel x:Name="CricketColumn" Margin="0,0,6,0">
+                    <TextBlock x:Name="CricketHeading" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                    <ScrollViewer MaxHeight="204" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="CricketList"/>
+                    </ScrollViewer>
+                </StackPanel>
+                <StackPanel x:Name="SoccerColumn" Margin="0,0,6,0">
+                    <TextBlock x:Name="SoccerHeading" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                    <ScrollViewer MaxHeight="204" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="SoccerList"/>
+                    </ScrollViewer>
+                </StackPanel>
+            </UniformGrid>
+            <TextBlock Style="{DynamicResource Detail}" Margin="0,14,0,0"
+                       Text="Coverage varies by competition. Scores may be delayed. Your team picks stay on this device."/>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

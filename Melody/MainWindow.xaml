@@ -1,0 +1,267 @@
+<Window x:Class="Melody.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Melody"
+        Title="Melody" Width="1080" Height="800" MinWidth="840" MinHeight="620"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+        FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" Closing="WindowClosing">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="205"/>
+            <ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+        <DockPanel Background="{DynamicResource Rail}" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="26,26,0,28">
+                <Path Stroke="{DynamicResource Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M2,8 L2,13 M8,3 L8,18 M14,6 L14,15 M20,9 L20,12" VerticalAlignment="Center"/>
+                <TextBlock Text="Melody" Margin="10,0,0,0" FontSize="24" FontWeight="Bold"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="14,0,14,16">
+                <Button x:Name="WidgetToggle" Content="Hide widget" Click="ToggleWidgetClick"/>
+                <Button Content="Quit Melody" Click="QuitClick" Background="Transparent" Margin="0,6,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="Navigation" DockPanel.Dock="Top" Margin="12,0" Button.Click="PanelClick">
+                <Button Content="Home" CommandParameter="&#xE80F;" Style="{StaticResource Navigation}" Tag="MusicPanel"/>
+                <Button Content="Music sources" CommandParameter="&#xE8D6;" Style="{StaticResource Navigation}" Tag="LibraryPanel"/>
+                <Button Content="Clock &amp; timer" CommandParameter="&#xE823;" Style="{StaticResource Navigation}" Tag="TimerPanel" Margin="0,22,0,2"/>
+                <Button Content="Routines" CommandParameter="&#xE945;" Style="{StaticResource Navigation}" Tag="RoutinePanel"/>
+                <Button Content="Scores" CommandParameter="&#xE9D9;" Style="{StaticResource Navigation}" Tag="SportsPanel"/>
+                <Button Content="Reminders" CommandParameter="&#xEA8F;" Style="{StaticResource Navigation}" Tag="AlertsPanel"/>
+                <Button Content="Widget &amp; style" CommandParameter="&#xE771;" Style="{StaticResource Navigation}" Tag="StylePanel"/>
+            </StackPanel>
+        </DockPanel>
+        <DockPanel Grid.Column="1" Margin="28,22,28,22">
+            <Border DockPanel.Dock="Bottom" Margin="0,16,0,0" Background="{DynamicResource Rail}" CornerRadius="20" Padding="16">
+            <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="84"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid Width="84" Height="84">
+                    <Grid.Clip>
+                        <RectangleGeometry Rect="0,0,84,84" RadiusX="15" RadiusY="15"/>
+                    </Grid.Clip>
+                    <local:Artwork x:Name="Art"/>
+                </Grid>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock x:Name="SourceLabel" Style="{StaticResource Detail}" Foreground="{DynamicResource Accent}" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="Track" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+                    <TextBlock x:Name="Artist" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+                </StackPanel>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <Button x:Name="Previous" Style="{StaticResource Glyph}" Content="&#xE892;" Click="TransportClick" ToolTip="Previous" AutomationProperties.Name="Previous"/>
+                        <Button x:Name="Play" Style="{StaticResource Primary}" FontFamily="Segoe MDL2 Assets" FontSize="19" Width="68" Height="42" Margin="12,0" Click="TransportClick" AutomationProperties.Name="Play or pause"/>
+                        <Button x:Name="Next" Style="{StaticResource Glyph}" Content="&#xE893;" Click="TransportClick" ToolTip="Next" AutomationProperties.Name="Next"/>
+                        <Button x:Name="Loop" Style="{StaticResource Glyph}" Content="&#xE8EE;" Click="LoopClick" Margin="8,0,0,0" AutomationProperties.Name="Repeat"/>
+                    </StackPanel>
+            </Grid>
+            <DockPanel x:Name="Timeline" Margin="0,9,0,0" Visibility="Collapsed">
+                <TextBlock x:Name="Elapsed" Style="{StaticResource Detail}" DockPanel.Dock="Left" Margin="0,0,10,0"/>
+                <TextBlock x:Name="Duration" Style="{StaticResource Detail}" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+                <Slider x:Name="Seek" Minimum="0" Maximum="1" IsMoveToPointEnabled="True" VerticalAlignment="Center"
+                        PreviewMouseLeftButtonUp="SeekReleased" PreviewKeyUp="SeekKeyUp" AutomationProperties.Name="Playback position"/>
+            </DockPanel>
+            </StackPanel>
+            </Border>
+            <TextBlock x:Name="Notice" DockPanel.Dock="Bottom" Style="{StaticResource Detail}" Margin="0,10,0,0" Visibility="Collapsed" Foreground="{DynamicResource Accent}"/>
+            <DockPanel x:Name="ActiveBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,10,0,0">
+                <Button Content="End routine" DockPanel.Dock="Right" Click="EndClick"/>
+                <TextBlock x:Name="ActiveName" Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,8,19">
+                <Button DockPanel.Dock="Right" Background="Transparent" Click="OpenPanelClick" Tag="TimerPanel" ToolTip="Clock and countdown">
+                    <TextBlock x:Name="ClockLabel" FontWeight="SemiBold" FontSize="16" Typography.NumeralAlignment="Tabular"/>
+                </Button>
+                <TextBlock x:Name="PageTitle" FontSize="30" FontWeight="Bold"/>
+            </DockPanel>
+            <ScrollViewer x:Name="Drawer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Panels" Margin="0,0,8,0">
+                    <StackPanel x:Name="MusicPanel">
+                        <Border CornerRadius="22" ClipToBounds="True">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#173831" Offset="0"/>
+                                    <GradientStop Color="#245247" Offset=".55"/>
+                                    <GradientStop Color="#45645B" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Grid Margin="26,22">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="0.56*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="YOUTUBE MUSIC   /   DESKTOP" Foreground="#9DF2CB" FontSize="11" FontWeight="Bold"/>
+                                    <TextBlock Text="Metrolist" Foreground="White" FontWeight="Bold" FontSize="42" Margin="0,2,0,5"/>
+                                    <TextBlock Text="Your library, mixes and recommendations." Foreground="#EBFAF4" TextWrapping="Wrap"/>
+                                    <Button Content="Open Metrolist" Click="OpenPlayerClick" Style="{StaticResource Primary}"
+                                            Background="#9DF2CB" Foreground="#14372C" HorizontalAlignment="Left"
+                                            Padding="22,11" Margin="0,18,0,12"/>
+                                    <TextBlock Text="Choose Log in at the end of setup or in the account menu. Press R in the player to change repeat." TextWrapping="Wrap"
+                                               Foreground="#D3E8DF" FontSize="13"/>
+                                </StackPanel>
+                                <Viewbox Grid.Column="1" MaxHeight="210" Margin="14,0,0,0">
+                                    <Canvas Width="240" Height="206">
+                                        <Ellipse Width="198" Height="198" Canvas.Left="38" Canvas.Top="4" Fill="#111B1B"/>
+                                        <Ellipse Width="182" Height="182" Canvas.Left="46" Canvas.Top="12" Stroke="#394E4A" StrokeThickness="2"/>
+                                        <Ellipse Width="156" Height="156" Canvas.Left="59" Canvas.Top="25" Stroke="#405450"/>
+                                        <Ellipse Width="144" Height="144" Canvas.Left="65" Canvas.Top="31" Stroke="#405450"/>
+                                        <Ellipse Width="108" Height="108" Canvas.Left="83" Canvas.Top="49" Stroke="#405450"/>
+                                        <Ellipse Width="76" Height="76" Canvas.Left="99" Canvas.Top="65" Fill="#A4ECC6"/>
+                                        <Ellipse Width="14" Height="14" Canvas.Left="130" Canvas.Top="96" Fill="#142926"/>
+                                        <Border Canvas.Top="35" Width="135" Height="152" CornerRadius="11" ClipToBounds="True">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                                                    <GradientStop Color="#FED7AC" Offset="0"/>
+                                                    <GradientStop Color="#EE916D" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <Grid>
+                                                <Ellipse Width="68" Height="68" Fill="#FFEDC8" Margin="0,0,0,32"/>
+                                                <Path Data="M0 108 Q38 65 78 91 T135 76 V136 Q135 152 124 152 H11 Q0 152 0 141Z" Fill="#24645C"/>
+                                                <Path Data="M0 104 Q28 132 76 107 T135 114 V141 Q135 152 124 152 H11 Q0 152 0 141Z" Fill="#163F3C"/>
+                                            </Grid>
+                                        </Border>
+                                    </Canvas>
+                                </Viewbox>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="Quick access" FontWeight="Bold" FontSize="19" Margin="0,21,0,7"/>
+                        <UniformGrid Rows="1" Margin="-5,0,-5,0">
+                            <Button Content="Local music" CommandParameter="&#xE8D6;" Style="{StaticResource Tile}" Click="FilesClick"/>
+                            <Button Content="Open a link" CommandParameter="&#xE71B;" Style="{StaticResource Tile}" Tag="LibraryPanel" Click="OpenPanelClick"/>
+                            <Button Content="Routines" CommandParameter="&#xE945;" Style="{StaticResource Tile}" Tag="RoutinePanel" Click="OpenPanelClick"/>
+                            <Button Content="Countdown" CommandParameter="&#xE916;" Style="{StaticResource Tile}" Tag="TimerPanel" Click="OpenPanelClick"/>
+                        </UniformGrid>
+                        <Border Background="{DynamicResource Rail}" CornerRadius="14" Padding="16,12" Margin="0,14,0,0">
+                            <DockPanel>
+                                <Button Content="Open widget settings" DockPanel.Dock="Right" Click="OpenPanelClick" Tag="StylePanel" Margin="14,0,0,0"/>
+                                <StackPanel>
+                                    <TextBlock Text="On your desktop" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="HomeSummary" Margin="0,4,0,0" Style="{StaticResource Detail}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="LibraryPanel" Visibility="Collapsed">
+                        <TextBlock Text="Playback source" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8"/>
+                        <ComboBox x:Name="Sources" DisplayMemberPath="Label" SelectionChanged="SourceChanged" AutomationProperties.Name="Media sessions"/>
+                        <TextBlock Text="Open a YouTube track or playlist in Metrolist" Margin="0,14,0,5"/>
+                        <DockPanel>
+                            <Button Content="Open" Click="LinkClick" DockPanel.Dock="Right" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
+                            <TextBox x:Name="Link" AutomationProperties.Name="YouTube link"/>
+                        </DockPanel>
+                        <Button Content="Play local audio or video as sound" Click="FilesClick" Margin="0,12,0,16"/>
+                        <Expander Header="Browser playback and optional Google API library" Foreground="{DynamicResource Ink}" Expanded="BrowserExpanded">
+                        <StackPanel Margin="0,12,0,0">
+                        <Border Background="{DynamicResource Rail}" CornerRadius="18" Padding="18,15" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="YouTube Music" FontWeight="SemiBold" FontSize="17"/>
+                                <DockPanel Margin="0,12,0,10">
+                                    <Button DockPanel.Dock="Right" Content="Search" Margin="8,0,0,0" Click="SearchClick" Style="{StaticResource Primary}"/>
+                                    <Grid>
+                                        <TextBox x:Name="Query" AutomationProperties.Name="Search YouTube Music" MaxLength="250" KeyDown="SearchKey"/>
+                                        <TextBlock Text="Artist, song or album" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" Margin="10,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text,ElementName=Query}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </DockPanel>
+                                <UniformGrid Rows="1">
+                                    <Button Content="Open library" Click="LibraryClick" Margin="0,0,4,0"/>
+                                    <Button Content="Made for you" Click="RecommendationsClick" Margin="4,0,0,0"/>
+                                </UniformGrid>
+                                <TextBlock Text="Music plays in your browser. Keep the tab open to control it from Melody." Style="{StaticResource Detail}" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <local:GooglePanel x:Name="Google"/>
+                        </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <StackPanel x:Name="SportsPanel" Visibility="Collapsed">
+                        <local:ScoresPanel x:Name="Sports"/>
+                    </StackPanel>
+                    <StackPanel x:Name="AlertsPanel" Visibility="Collapsed">
+                        <local:RemindersPanel x:Name="Reminders"/>
+                    </StackPanel>
+                    <StackPanel x:Name="TimerPanel" Visibility="Collapsed">
+                        <local:TimePanel x:Name="ClockTools"/>
+                        <Expander x:Name="SleepOptions" Header="Sleep timer for music" Foreground="{DynamicResource Ink}" Margin="0,22,0,0">
+                        <StackPanel Margin="0,12,0,0">
+                        <TextBlock Text="Pause playback after" FontWeight="SemiBold"/>
+                        <UniformGrid Rows="1" Margin="-3,10,-3,10">
+                            <Button Content="15 min" Tag="15" Margin="3,0" Click="StartClick"/>
+                            <Button Content="30 min" Tag="30" Margin="3,0" Click="StartClick"/>
+                            <Button Content="1 hour" Tag="60" Margin="3,0" Click="StartClick"/>
+                        </UniformGrid>
+                        <DockPanel>
+                            <Button Content="Start" Click="StartClick" DockPanel.Dock="Right" Style="{StaticResource Primary}"/>
+                            <TextBlock Text="minutes" DockPanel.Dock="Right" Margin="8,0,16,0"/>
+                            <TextBox x:Name="Minutes" Text="45" AutomationProperties.Name="Custom minutes"/>
+                        </DockPanel>
+                        <TextBlock x:Name="TimerInfo" Style="{StaticResource Detail}" Margin="0,10,0,0"/>
+                        <Button x:Name="CancelTimer" Content="Cancel timer" Click="CancelClick" Margin="0,10,0,0"/>
+                        </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <StackPanel x:Name="RoutinePanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Detail}" Margin="0,0,0,14" Text="Start a routine here or on the widget. Ending it restores your wallpaper and style, but leaves opened apps running."/>
+                        <StackPanel x:Name="SavedRoutines"/>
+                        <TextBlock Text="New routine name" Margin="0,8,0,4"/>
+                        <TextBox x:Name="RoutineName" MaxLength="60" AutomationProperties.Name="Routine name"/>
+                        <TextBlock Text="YouTube or YouTube Music link (optional)" Margin="0,8,0,4"/>
+                        <TextBox x:Name="RoutineLink" AutomationProperties.Name="Routine link"/>
+                        <DockPanel Margin="0,12,0,6">
+                            <Button Content="Add apps" DockPanel.Dock="Right" Click="AddAppsClick"/>
+                            <TextBlock Text="Open applications" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <StackPanel x:Name="ChosenApps"/>
+                        <CheckBox x:Name="OpenNotifications" Content="Open Windows Do not disturb settings" Margin="0,8,0,4"/>
+                        <TextBlock Style="{StaticResource Detail}" Text="Windows requires you to switch Do not disturb on or off there."/>
+                        <UniformGrid Rows="1" Margin="0,10,0,0">
+                            <ComboBox x:Name="RoutineScene" Margin="0,0,3,0" AutomationProperties.Name="Routine animation"/>
+                            <ComboBox x:Name="RoutineTone" Margin="3,0,0,0" AutomationProperties.Name="Routine theme"/>
+                        </UniformGrid>
+                        <DockPanel Margin="0,10">
+                            <Button x:Name="ClearPicture" Content="Clear" DockPanel.Dock="Right" Margin="6,0,0,0" Click="ClearPictureClick"/>
+                            <Button x:Name="Picture" Click="PictureClick"/>
+                        </DockPanel>
+                        <Button Content="Save routine" Click="SaveRoutineClick" Style="{StaticResource Primary}"/>
+                    </StackPanel>
+                    <StackPanel x:Name="StylePanel" Visibility="Collapsed">
+                        <CheckBox x:Name="AutoStart" Content="Start the widget when I sign in to Windows" Click="AutoStartClick"/>
+                        <TextBlock Text="Widget background opacity" FontWeight="SemiBold" Margin="0,20,0,6"/>
+                        <DockPanel Margin="0,0,0,18">
+                            <TextBlock DockPanel.Dock="Right" Width="54" TextAlignment="Right" Text="{Binding Value, ElementName=Glass, StringFormat={}{0:P0}}"/>
+                            <Slider x:Name="Glass" Minimum=".45" Maximum="1" SmallChange=".05" TickFrequency=".05" IsSnapToTickEnabled="True" AutomationProperties.Name="Widget opacity"/>
+                        </DockPanel>
+                        <TextBlock Text="Animation" FontWeight="SemiBold"/>
+                        <UniformGrid Rows="1" Margin="-3,8,-3,10">
+                            <Button Content="Vinyl" Margin="3,0" Click="StyleClick"/>
+                            <Button Content="Buddy" Margin="3,0" Click="StyleClick"/>
+                            <Button Content="Clip" Margin="3,0" Click="StyleClick"/>
+                        </UniformGrid>
+                        <Button x:Name="ClipButton" Click="ClipClick"/>
+                        <TextBlock Style="{StaticResource Detail}" Margin="0,6,0,14" Text="Your muted clip loops while audio is playing. The same clip is available to routines."/>
+                        <TextBlock Text="Widget theme" FontWeight="SemiBold"/>
+                        <UniformGrid Rows="1" Margin="-3,8,-3,0">
+                            <Button Content="Soft charcoal" Margin="3,0" Click="ToneClick" Tag="Dark"/>
+                            <Button Content="Warm stone" Margin="3,0" Click="ToneClick" Tag="Light"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</Window>
