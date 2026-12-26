@@ -1,8 +1,7 @@
-**/bin/
-**/obj/
-/dist/
-/.agents/
-/SKILL.md
+/Melody/bin/
+/Melody/obj/
+/Melody.Checks/bin/
+/Melody.Checks/obj/
 .vs/
 .vscode/
 *.user

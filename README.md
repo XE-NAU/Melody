@@ -8,7 +8,17 @@ The first published source version is **v1.0**. The earlier demos were not separ
 
 ## Getting started
 
-The repository contains source and checks, not prebuilt executables or the third-party player. Follow [Build and check](#build-and-check) first.
+The [dist folder](./dist) contains the Windows x64 build and the separate Metrolist player. Two large executables use [Git LFS](https://git-lfs.com/). Install Git LFS and use the following commands instead of GitHub's **Download ZIP**, which can contain pointer files:
+
+```powershell
+git lfs install
+git clone https://github.com/XE-NAU/Melody.git
+Set-Location .\Melody
+git lfs pull
+.\dist\Melody.exe
+```
+
+For an existing clone, run `git pull` and `git lfs pull` from the repository root.
 
 Open `dist\Melody.exe` on Windows 11 x64. Keep the `Metrolist` folder beside the executable when moving the app. Both executables are unsigned. Melody includes its .NET runtime; the first launch can take longer while Windows extracts the runtime.
 
@@ -63,6 +73,10 @@ dotnet publish .\Melody\Melody.csproj -c Release -o .\dist
 
 The single-file build uses full self-extraction because WPF's mixed-mode DirectWrite library needs to load from disk. The SDK may flag this compatibility mode with NETSDK1244.
 
-Metrolist is an independent third-party program, not compiled into Melody. The portable x64 build used here comes from [Metrolist 14.2.1](https://github.com/MetrolistGroup/Metrolist/releases/tag/v14.2.1) ([source and license](https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1)). To restore it after a clean build, extract the upstream `Metrolist-Desktop-windows.zip` to `dist\Metrolist`. The verified ZIP SHA-256 is `577ebc3ff97d81373987a1178fc246d8115219301fd5242a53639ec3b14073ed`.
+## Included components
+
+- [Melody](./Melody) and [Melody.Checks](./Melody.Checks) are the application source and verification project. The self-contained build includes the .NET runtime ([license](./dist/dotnet-LICENSE.txt), [third-party notices](./dist/dotnet-THIRD-PARTY-NOTICES.txt)) and Windows Desktop runtime ([license](./dist/windowsdesktop-LICENSE.txt)).
+- [Metrolist 14.2.1](https://github.com/MetrolistGroup/Metrolist/releases/tag/v14.2.1) is an independent third-party program, not compiled into Melody. Its unmodified Windows x64 binaries are provided under the [GPL v3](./dist/Metrolist/LICENSE). The corresponding source is available at no charge from [the upstream v14.2.1 source tree](https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1) or [as a source archive](https://github.com/MetrolistGroup/Metrolist/archive/refs/tags/v14.2.1.zip). To restore the player without Git LFS, extract the upstream `Metrolist-Desktop-windows.zip` to `dist\Metrolist`. The verified ZIP SHA-256 is `577ebc3ff97d81373987a1178fc246d8115219301fd5242a53639ec3b14073ed`.
+- [SKILL.md](./SKILL.md) and [.agents](./.agents/skills) contain development instructions, not runtime dependencies. The bundled skills come from [Astra Advisor](https://github.com/DannyMac180/astra-advisor), [Codex Astra Luna Orchestrator](https://github.com/donvito/codex-astra-luna-orchestrator), and [Astra Skill Optimizer](https://github.com/adand-91/gpt-6-astra-skill). Each skill includes its own license.
 
 The desktop checks read Windows media sessions and wallpaper status without changing the desktop. Add `--scores` to verify both public feeds when matches are listed. To test transport commands, open [Playback.html](./Melody.Checks/Playback.html) in Edge, start its quiet test track, and add `--fixture` after `--desktop`. For clip playback checks append `--clip "C:\path\to\sample.mp4"` using a local clip longer than two seconds.
