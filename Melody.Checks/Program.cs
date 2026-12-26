@@ -32,6 +32,8 @@ internal static class Program
         CheckWallpaper();
         CheckPreviousSettings();
         CheckTrackShelf();
+        CheckGuestLibrary();
+        if (args.Contains("--catalog")) CheckLiveSearch().GetAwaiter().GetResult();
         CheckPlaybackAndClock(now);
         CheckDashboard(now);
         Console.WriteLine("Links, sleep timer and wallpaper recovery passed.");
@@ -190,6 +192,47 @@ internal static class Program
         Console.WriteLine("Online tracks, saved playlists and share parameter removal passed.");
     }
 
+    private static void CheckGuestLibrary()
+    {
+        var catalog = GuestCatalog.Parse("""
+            {"continuationContents":{"musicShelfContinuation":{"contents":[
+            {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"abc_12-ABCD"},
+            "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"First song"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"First artist"},{"text":" • "},{"text":"4:08"}]}}}]}},
+            {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"invalid"}}}]}}}
+            """u8.ToArray());
+        Check(catalog.Items.Single() is { Title: "First song", Artist: "First artist", Duration: "4:08" },
+            "Search metadata or invalid result filtering failed");
+        var lists = new PlaylistCollection();
+        var list = lists.Create("  Study  ") ?? throw new InvalidOperationException("Could not create playlist");
+        Check(lists.Create("study") == null && lists.Create("  ") == null, "Duplicate or empty playlist accepted");
+        Check(lists.Add(list, new("First", "https://youtu.be/abc_12-ABCD")) &&
+              !lists.Add(list, new("Alias", "https://music.youtube.com/watch?v=abc_12-ABCD")) &&
+              lists.Add(list, new("Second", "https://www.youtube.com/watch?v=abcdefghijk")),
+            "Playlist duplicate detection or add failed");
+        Check(lists.Rename(list, "Focus"), "Could not rename playlist");
+        var settings = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(new Settings { Playlists = lists }))!;
+        var saved = settings.Playlists.Items.Single();
+        Check(saved.Name == "Focus" && saved.Tracks.Select(t => t.Title).SequenceEqual(["First", "Second"]),
+            "Named playlist or song order was lost on restart");
+        Console.WriteLine("Guest search parsing, playlist persistence, order and duplicate checks passed.");
+    }
+
+    private static async Task CheckLiveSearch()
+    {
+        foreach (var videos in new[] { false, true })
+        {
+            var page = await GuestCatalog.SearchPageAsync("Coldplay", videos, null, CancellationToken.None);
+            Check(page.Items.Count > 0 && page.Items.Any(t => t.Artist.Contains("Coldplay", StringComparison.OrdinalIgnoreCase)),
+                "Missing guest results for the requested artist");
+            Console.WriteLine($"Guest {(videos ? "videos" : "songs")}: {page.Items.Count} results");
+            if (page.Next == null) continue;
+            var more = await GuestCatalog.SearchPageAsync("Coldplay", videos, page.Next, CancellationToken.None);
+            Check(more.Items.Any(t => !page.Items.Any(first => first.Id == t.Id)), "No new results on the second page");
+            Console.WriteLine($"Next page: {more.Items.Count} results");
+        }
+    }
+
     private static void CheckPlaybackAndClock(DateTimeOffset now)
     {
         var countdown = new Countdown();
@@ -227,13 +270,6 @@ internal static class Program
         Check(routine.Valid, "Routine without playlist rejected");
         Check(!(routine with { Apps = [@"\\server\share\app.exe"] }).Valid, "Remote app allowed");
         Check(!(routine with { Apps = [@"C:\Music\open.cmd"] }).Valid, "Script accepted as app");
-        var like = new GoogleLibrary.Entry("a", "First", "Artist", IsMusic: true);
-        var alternate = like with { Id = "b", Playlist = "album" };
-        var picks = GoogleLibrary.ChooseDiscoveries([like], [like, alternate, alternate, like with { Id = "c", IsMusic = false }]);
-        Check(picks.Length == 1 && picks[0].Id == "b" && !picks[0].Link.Contains("&list="),
-            "Discover should exclude duplicates, non-music and already loaded videos");
-        Check(YouTube.ValidLink(alternate.Link) && alternate.Link.EndsWith("watch?v=b&list=album"),
-            "Playing a library track lost its playlist context");
 
         var reminder = new Reminder { Message = "Water", IntervalMinutes = 35 };
         reminder.Reschedule(now, 5);

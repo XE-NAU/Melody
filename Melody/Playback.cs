@@ -4,20 +4,24 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
+using Entry = Melody.TrackShelfState.Entry;
 using RepeatMode = Windows.Media.MediaPlaybackAutoRepeatMode;
 
 namespace Melody;
 
 public partial class MainWindow
 {
-    private const string LibraryUrl = "https://music.youtube.com/library";
     private const string Local = "local";
     private const string Online = "online";
     private OnlinePlayer? onlinePlayer;
     private string onlineTitle = "";
     private string onlineArtist = "";
     private bool onlinePlaying;
-    private bool onlineRepeat;
+    private RepeatMode onlineRepeat;
+    private List<Entry> lineup = [];
+    private int currentTrack;
+    private bool playingShelf;
+    private int queuedCount;
     private double onlinePosition;
     private double onlineDuration;
     private readonly BrowserMedia browser = new();
@@ -96,7 +100,12 @@ public partial class MainWindow
         if (selectedId == Online)
         {
             if (onlinePlayer == null) ShowNotice("Start an online track before turning on repeat.");
-            else await OnlineCommand("repeat");
+            else
+            {
+                onlineRepeat = NextMode(onlineRepeat);
+                RenderPlayback();
+                ShowNotice((string)Loop.ToolTip);
+            }
             return;
         }
         if (selectedId == Local)
@@ -230,7 +239,7 @@ public partial class MainWindow
     {
         if (rebuilding || Sources.SelectedItem is not Choice choice || choice.Id == selectedId) return;
         StopLocal();
-        if (choice.Id != Online) onlinePlayer?.Close();
+        if (choice.Id != Online) StopOnline();
         selectedId = choice.Id;
         ShowNotice("");
         RenderPlayback();
@@ -242,7 +251,7 @@ public partial class MainWindow
         bool local = selectedId == Local;
         bool online = selectedId == Online;
         bool playing = online ? onlinePlaying : local ? localPlaying : session?.Playing == true;
-        SourceLabel.Text = online ? "Melody  /  YouTube Music" : local ? "Local files" : session?.App ?? "Browser";
+        SourceLabel.Text = online ? (onlinePlayer == null ? "Melody" : "Melody  /  YouTube") : local ? "Local files" : session?.App ?? "Browser";
         Track.Text = online ? (onlineTitle.Length > 0 ? onlineTitle : "Ready to listen") :
             local ? Path.GetFileNameWithoutExtension(queue[index]) :
             session is null ? "No active session" : string.IsNullOrWhiteSpace(session.Title) ? session.App : session.Title;
@@ -250,8 +259,8 @@ public partial class MainWindow
             local ? $"File {index + 1} of {queue.Length}" :
             session is null ? "Choose a playback source" : string.IsNullOrWhiteSpace(session.Artist) ? session.App : session.Artist;
         Play.Content = playing ? "\uE769" : "\uE768";
-        Play.ToolTip = playing ? "Pause" : online && onlinePlayer == null ? "Open Melody player" : "Play";
-        var repeat = online ? onlineRepeat ? RepeatMode.Track : RepeatMode.None : local ? localRepeat : session?.Repeat;
+        Play.ToolTip = playing ? "Pause" : online && onlinePlayer == null ? "Search for music" : "Play";
+        var repeat = online ? onlineRepeat : local ? localRepeat : session?.Repeat;
         Loop.Content = widget.Loop.Content = repeat == RepeatMode.Track ? "\uE8ED" : "\uE8EE";
         Loop.ToolTip = widget.Loop.ToolTip = repeat switch
         {
@@ -282,10 +291,20 @@ public partial class MainWindow
         ShowNotice("");
         if (selectedId == Online)
         {
-            if (onlinePlayer == null) OpenOnline("");
-            else if (sender == Play) await OnlineCommand("toggle");
-            else if (!Shelf.Advance(sender == Next ? 1 : -1))
-                await OnlineCommand(sender == Next ? "next" : "previous");
+            if (onlinePlayer == null) OpenApp("MusicPanel");
+            else if (sender == Play)
+            {
+                if (!IsVisible || WindowState == WindowState.Minimized) OpenApp();
+                await OnlineCommand("toggle");
+            }
+            else
+            {
+                if (!IsVisible || WindowState == WindowState.Minimized) OpenApp();
+                int target = currentTrack + (sender == Next ? 1 : -1);
+                if (onlineRepeat == RepeatMode.List) target = (target + lineup.Count) % lineup.Count;
+                if (target >= 0 && target < lineup.Count) PlayAt(target);
+                else await OnlineCommand(sender == Next ? "next" : "previous");
+            }
             return;
         }
         if (selectedId == Local)
@@ -325,24 +344,6 @@ public partial class MainWindow
         }
     }
 
-    private void LibraryClick(object sender, RoutedEventArgs e) => OpenOnline(LibraryUrl);
-    private void RecommendationsClick(object sender, RoutedEventArgs e) => OpenOnline("https://music.youtube.com/");
-    private void SearchClick(object sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrWhiteSpace(Query.Text))
-        {
-            ShowNotice("Enter an artist, song or album to search on YouTube Music.");
-            return;
-        }
-        var text = Query.Text.Trim();
-        OpenOnline(Uri.TryCreate(text, UriKind.Absolute, out _) ? text :
-            "https://music.youtube.com/search?q=" + Uri.EscapeDataString(text));
-    }
-
-    private void SearchKey(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (e.Key == System.Windows.Input.Key.Enter) SearchClick(sender, e);
-    }
     private void LinkClick(object sender, RoutedEventArgs e)
     {
         if (!TrackShelfState.TryNormalize(Link.Text.Trim(), out var link))
@@ -353,63 +354,196 @@ public partial class MainWindow
         OpenOnline(link);
     }
 
-    private void OpenPlayerClick(object sender, RoutedEventArgs e) => OpenOnline("");
-
-    private bool OpenOnline(string link, bool fromQueue = false, bool activate = true)
+    private bool OpenOnline(string link)
     {
-        if (link.Length > 0 && !YouTube.ValidLink(link))
+        if (TrackShelfState.Create(null, link) is not { } track)
         {
             ShowNotice("Paste a full https:// YouTube or YouTube Music track or playlist link.");
             return false;
         }
-        if (!fromQueue && link.Length > 0) Shelf.DetachPlayback();
-        ShowNotice("");
-        if (onlinePlayer == null)
+        PlaySelection([track], 0);
+        return true;
+    }
+
+    private void PlaySelection(IReadOnlyList<Entry> tracks, int position, bool fromShelf = false)
+    {
+        if (position < 0 || position >= tracks.Count)
         {
-            var window = new OnlinePlayer();
-            onlinePlayer = window;
-            window.Failed += ShowNotice;
-            window.QueueRequested += (title, url) =>
-            {
-                OpenApp("QueuePanel");
-                Shelf.Enqueue(title, url);
-            };
-            window.PlaybackChanged += (title, artist, playing, position, duration, repeat) =>
-            {
-                if (window != onlinePlayer || closing) return;
-                onlineTitle = title;
-                onlineArtist = artist;
-                onlinePlaying = playing;
-                onlineRepeat = repeat;
-                onlineDuration = double.IsFinite(duration) && duration is > 0 and < 31536000 ? duration : 0;
-                onlinePosition = double.IsFinite(position) ? Math.Clamp(position, 0, onlineDuration) : 0;
-                RenderPlayback();
-            };
-            window.TrackEnded += id => !closing && window == onlinePlayer && !onlineRepeat && Shelf.FinishTrack(id);
-            window.TrackChanged += Shelf.ObservePlayback;
-            window.Closed += (_, _) =>
-            {
-                onlinePlayer = null;
-                ShowPlayer.Visibility = Visibility.Collapsed;
-                onlineTitle = onlineArtist = "";
-                onlinePosition = onlineDuration = 0;
-                onlinePlaying = onlineRepeat = false;
-                Shelf.DetachPlayback();
-                if (timer.Target == Online)
-                {
-                    timer.Cancel();
-                    UpdateTimer();
-                }
-                if (!closing) RenderPlayback();
-            };
-            ShowPlayer.Visibility = Visibility.Visible;
+            ShowNotice("Choose a song first.");
+            return;
         }
+        playingShelf = fromShelf;
+        lineup = tracks.ToList();
+        queuedCount = 0;
         StopLocal();
         selectedId = Online;
-        onlinePlayer.Open(link, activate);
+        if (!IsVisible || WindowState == WindowState.Minimized) OpenApp();
+        if (onlinePlayer == null)
+        {
+            var embed = new OnlinePlayer();
+            onlinePlayer = embed;
+            embed.Failed += message =>
+            {
+                if (embed != onlinePlayer || closing) return;
+                onlinePlaying = false;
+                RenderPlayback();
+                ShowNotice(message);
+            };
+            embed.Updated += update =>
+            {
+                if (embed != onlinePlayer || closing) return;
+                if (update.Playing && (!IsVisible || WindowState == WindowState.Minimized))
+                {
+                    _ = OnlineCommand("pause");
+                    return;
+                }
+                if (!string.IsNullOrWhiteSpace(update.Title)) onlineTitle = update.Title;
+                if (!string.IsNullOrWhiteSpace(update.Artist)) onlineArtist = update.Artist;
+                onlinePlaying = update.Playing;
+                onlineDuration = update.Duration is > 0 and < 31536000 ? update.Duration : 0;
+                onlinePosition = Math.Clamp(update.Position, 0, onlineDuration);
+                RenderPlayback();
+                if (update.Ended && !lineup[currentTrack].Link.Contains("/playlist?", StringComparison.Ordinal) &&
+                    IsVisible && WindowState != WindowState.Minimized &&
+                    FollowingTrack(currentTrack, lineup.Count, onlineRepeat) is int following)
+                {
+                    if (following == currentTrack) _ = OnlineCommand("restart");
+                    else PlayAt(following);
+                }
+            };
+            VideoHost.Children.Add(embed);
+            PlayerRail.Visibility = Visibility.Visible;
+        }
         UpdateChoices();
+        PlayAt(position);
+    }
+
+    private void PlayAt(int position)
+    {
+        queuedCount = Math.Max(0, queuedCount - Math.Max(0, position - currentTrack));
+        currentTrack = position;
+        var item = lineup[position];
+        Shelf.Highlight(playingShelf ? item.Link : null);
+        var parts = item.Title.Split(" — ", 2);
+        onlineTitle = parts[0];
+        onlineArtist = parts.Length == 2 ? parts[1] : "YouTube";
+        onlinePlaying = false;
+        onlinePosition = onlineDuration = 0;
+        ShowNotice("");
+        ShowUpcoming();
         RenderPlayback();
-        return true;
+        onlinePlayer!.Open(item.Link);
+    }
+
+    private void Enqueue(Entry item)
+    {
+        ShowNotice("");
+        if (!Shelf.Enqueue(item.Title, item.Link)) return;
+        if (onlinePlayer != null && !playingShelf)
+        {
+            int next = currentTrack + 1 + queuedCount;
+            int existing = lineup.FindIndex(next, track => track.Link == item.Link);
+            if (existing >= 0) lineup.RemoveAt(existing);
+            lineup.Insert(next, item);
+            queuedCount++;
+            ShowUpcoming();
+        }
+        ShowNotice("Added to queue.");
+    }
+
+    private void RefreshQueue()
+    {
+        if (!playingShelf || onlinePlayer == null) return;
+        var activeLink = lineup[currentTrack].Link;
+        var updated = settings.Shelf.Queue;
+        int index = updated.FindIndex(item => item.Link == activeLink);
+        if (index < 0)
+        {
+            playingShelf = false;
+            lineup = [lineup[currentTrack]];
+            currentTrack = 0;
+        }
+        else
+        {
+            currentTrack = index;
+            lineup = updated.ToList();
+        }
+        ShowUpcoming();
+    }
+
+    private void ShowUpcoming()
+    {
+        UpcomingTracks.Children.Clear();
+        for (int i = currentTrack + 1; i < lineup.Count; i++)
+        {
+            int index = i;
+            var label = lineup[i].Title;
+            var button = new Button
+            {
+                Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = label, Margin = new Thickness(0, 0, 0, 5)
+            };
+            button.Click += (_, _) => PlayAt(index);
+            UpcomingTracks.Children.Add(button);
+        }
+        if (UpcomingTracks.Children.Count == 0)
+            UpcomingTracks.Children.Add(new TextBlock { Text = "End of list", Style = (Style)FindResource("Detail") });
+    }
+
+    private void AddToPlaylist(Entry item)
+    {
+        SelectPanel("PlaylistsPanel");
+        Lists.AddSong(item);
+    }
+
+    private void SavePlayingClick(object sender, RoutedEventArgs e) =>
+        AddToPlaylist(lineup[currentTrack] with { Title = onlineTitle });
+
+    private void PlayingRoutineClick(object sender, RoutedEventArgs e)
+    {
+        var link = lineup[currentTrack].Link;
+        if (RoutineLink.Text.Length > 0 && RoutineLink.Text != link &&
+            MessageBox.Show(this, "Replace the link in your unsaved routine?", "Melody",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        RoutineLink.Text = link;
+        if (RoutineName.Text.Length == 0) RoutineName.Text = onlineTitle[..Math.Min(onlineTitle.Length, RoutineName.MaxLength)];
+        SelectPanel("RoutinePanel");
+    }
+
+    private void LayoutPlayer(object sender, SizeChangedEventArgs e)
+    {
+        if (PlayerRail == null) return;
+        bool wide = ActualWidth >= 1160 && ActualHeight >= 730;
+        DockPanel.SetDock(PlayerRail, wide ? Dock.Right : Dock.Top);
+        DockPanel.SetDock(VideoHost, wide ? Dock.Top : Dock.Left);
+        PlayerRail.Width = wide ? 344 : double.NaN;
+        PlayerRail.Margin = wide ? new Thickness(12, 0, 0, 0) : new Thickness(0, 0, 8, 12);
+        PlayerDetails.Margin = wide ? new Thickness(4, 14, 4, 0) : new Thickness(14, 0, 0, 0);
+        Upcoming.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void StopOnlineClick(object sender, RoutedEventArgs e) => StopOnline();
+
+    private void StopOnline()
+    {
+        if (onlinePlayer == null) return;
+        onlinePlayer.Close();
+        onlinePlayer = null;
+        VideoHost.Children.Clear();
+        PlayerRail.Visibility = Visibility.Collapsed;
+        lineup.Clear();
+        UpcomingTracks.Children.Clear();
+        onlinePlaying = playingShelf = false;
+        onlineRepeat = RepeatMode.None;
+        onlineArtist = onlineTitle = "";
+        onlineDuration = onlinePosition = 0;
+        Shelf.Highlight(null);
+        if (timer.Target == Online)
+        {
+            timer.Cancel();
+            UpdateTimer();
+        }
+        RenderPlayback();
     }
 
     private async Task OnlineCommand(string command, double value = 0)
@@ -420,7 +554,7 @@ public partial class MainWindow
             var error = await window.CommandAsync(command, value);
             if (window == onlinePlayer && !closing) ShowNotice(error ?? "");
         }
-        catch (Exception error) when (MediaError(error))
+        catch (Exception error) when (MediaError(error) || error is TimeoutException or System.Text.Json.JsonException)
         {
             if (!closing) ShowNotice($"Online playback unavailable: {error.Message}");
         }
@@ -453,7 +587,7 @@ public partial class MainWindow
     private void StartLocalQueue(string[] files)
     {
         StopLocal();
-        onlinePlayer?.Close();
+        StopOnline();
         selectedId = Local;
         queue = files;
         UpdateChoices();

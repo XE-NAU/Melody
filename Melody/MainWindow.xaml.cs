@@ -29,6 +29,10 @@ public partial class MainWindow : Window
         wallpaper = new(settings, Desktop.Current, Desktop.Set, settings.Save);
         InitializeComponent();
         widget = new Widget(this, settings, Save);
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized && onlinePlayer != null) _ = OnlineCommand("pause");
+        };
         widget.Play.Click += (_, e) => TransportClick(Play, e);
         widget.Previous.Click += (_, e) => TransportClick(Previous, e);
         widget.Next.Click += (_, e) => TransportClick(Next, e);
@@ -44,23 +48,20 @@ public partial class MainWindow : Window
         };
         widget.End.Click += EndClick;
         Shelf.Failed += ShowNotice;
-        Shelf.PlayRequested += (link, activate) => OpenOnline(link, fromQueue: true, activate: activate);
+        Shelf.PlayRequested += (link, activate) =>
+        {
+            int index = settings.Shelf.Queue.FindIndex(item => item.Link == link);
+            PlaySelection(settings.Shelf.Queue, index, fromShelf: true);
+        };
         Shelf.Initialize(settings.Shelf, Save);
-        Google.Initialize(link => OpenOnline(link));
-        Google.QueueRequested += (name, link) =>
-        {
-            SelectPanel("QueuePanel");
-            Shelf.Enqueue(name, link);
-        };
-        Google.RoutineRequested += (name, link) =>
-        {
-            if (RoutineLink.Text.Length > 0 && RoutineLink.Text != link &&
-                MessageBox.Show(this, "Replace the link in your unsaved routine?", "Melody",
-                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            RoutineLink.Text = link;
-            if (RoutineName.Text.Length == 0) RoutineName.Text = name[..Math.Min(name.Length, RoutineName.MaxLength)];
-            SelectPanel("RoutinePanel");
-        };
+        Shelf.ListChanged += RefreshQueue;
+        Lists.Failed += ShowNotice;
+        Lists.Initialize(settings.Playlists, Save);
+        Catalog.PlayRequested += (tracks, position) => PlaySelection(tracks, position);
+        Catalog.PlaylistRequested += AddToPlaylist;
+        Lists.PlayRequested += (tracks, position) => PlaySelection(tracks, position);
+        Catalog.QueueRequested += Enqueue;
+        Lists.QueueRequested += Enqueue;
         Sports.CardChanged += text => widget.ScoreLine.Text = text;
         Reminders.CardChanged += text => widget.ReminderLine.Text = text;
         Glass.Value = settings.WidgetOpacity;
@@ -112,6 +113,7 @@ public partial class MainWindow : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+        if (MusicPanel.IsVisible) Catalog.FocusSearch();
     }
 
     internal void SetWidgetVisible(bool visible, bool persist = true)
@@ -119,9 +121,6 @@ public partial class MainWindow : Window
         if (visible) widget.Show();
         else widget.Hide();
         WidgetToggle.Content = visible ? "Hide widget" : "Show widget";
-        HomeSummary.Text = visible
-            ? "Widget is on. Close this window to keep just the widget."
-            : "Choose Show widget in the sidebar to bring it back.";
         if (!persist) return;
         settings.WidgetVisible = visible;
         Save();
@@ -176,11 +175,13 @@ public partial class MainWindow : Window
         if (!closing && widget.IsVisible)
         {
             e.Cancel = true;
+            if (onlinePlayer != null) _ = OnlineCommand("pause");
             Hide();
             return;
         }
         closing = true;
         clock.Stop();
+        Catalog.Stop();
         downloading?.Cancel();
         ClockTools.Stop();
         Sports.Stop();
@@ -221,6 +222,7 @@ public partial class MainWindow : Window
         }
         foreach (StackPanel panel in Panels.Children)
             panel.Visibility = panel.Name == page ? Visibility.Visible : Visibility.Collapsed;
+        if (page == "MusicPanel") Catalog.FocusSearch();
         Drawer.ScrollToHome();
         ShowNotice("");
     }

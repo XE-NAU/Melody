@@ -14,6 +14,7 @@ public partial class TrackShelf : UserControl
 
     internal event Action<string, bool>? PlayRequested;
     internal event Action<string>? Failed;
+    internal event Action? ListChanged;
 
     public TrackShelf() => InitializeComponent();
 
@@ -27,7 +28,7 @@ public partial class TrackShelf : UserControl
         Refresh();
     }
 
-    internal void Enqueue(string title, string link) => Add(title, link);
+    internal bool Enqueue(string title, string link) => Add(title, link);
 
     private bool Add(string title, string link)
     {
@@ -95,22 +96,10 @@ public partial class TrackShelf : UserControl
         return true;
     }
 
-    internal void ObservePlayback(string? videoId, string? playlistId)
+    internal void Highlight(string? link)
     {
-        if (active != null && !TrackShelfState.MatchesPlayback(active, videoId, playlistId))
-            DetachPlayback();
-    }
-
-    internal bool FinishTrack(string videoId)
-    {
-        // The website owns a playlist's internal order. A song ending does not end the playlist.
-        return active != null && TrackShelfState.MatchesPlayback(active, videoId, null) && Advance(1);
-    }
-
-    internal void DetachPlayback()
-    {
-        if (active == null) return;
-        active = null;
+        if (active == link) return;
+        active = link;
         Refresh();
     }
 
@@ -160,6 +149,7 @@ public partial class TrackShelf : UserControl
     private void Changed()
     {
         Refresh();
+        ListChanged?.Invoke();
         save();
     }
 
