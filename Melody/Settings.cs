@@ -20,11 +20,13 @@ internal sealed class Settings
     public bool Pinned { get; set; }
     public bool WidgetVisible { get; set; } = true;
     public double WidgetOpacity { get; set; } = 0.84;
+    public string WidgetView { get; set; } = "Full";
+    public double WidgetScale { get; set; } = 1;
+    public bool TrayHintShown { get; set; }
     public bool Light { get; set; }
     public string Scene { get; set; } = "Cover";
     public string? Clip { get; set; }
     public string? DownloadFolder { get; set; }
-    public bool SaveWhenPlayed { get; set; } = true;
     public double Volume { get; set; } = 0.8;
     public RepeatMode Repeat { get; set; }
     public bool Shuffle { get; set; }
@@ -49,6 +51,8 @@ internal sealed class Settings
         settings.Playlists ??= new();
         settings.KeepEarlierSongs();
         settings.WidgetOpacity = Math.Clamp(settings.WidgetOpacity, .45, 1);
+        settings.WidgetScale = double.IsFinite(settings.WidgetScale) ? Math.Clamp(settings.WidgetScale, .6, 1.5) : 1;
+        if (settings.WidgetView is not ("Full" or "Music" or "Scores")) settings.WidgetView = "Full";
         settings.Volume = double.IsFinite(settings.Volume) ? Math.Clamp(settings.Volume, 0, 1) : .8;
         if (!Enum.IsDefined(settings.Repeat)) settings.Repeat = RepeatMode.Off;
         if (settings.Scene is not ("Cover" or "Vinyl" or "Buddy" or "Clip")) settings.Scene = "Cover";

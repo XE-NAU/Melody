@@ -28,8 +28,9 @@ internal static class Library
     {
         Songs = AudioEngine.ListDownloads(Folder);
         Files.Clear();
+        // The list is newest first and shows one row per song, so each song points at the same file its row stands for.
         foreach (var song in Songs)
-            if (song.Id != null) Files[song.Id] = song.Path;
+            if (song.Id != null) Files.TryAdd(song.Id, song.Path);
         Changed?.Invoke("");
     }
 
@@ -44,7 +45,30 @@ internal static class Library
     internal static Track ToTrack(LocalSong song) => new(song.Id ?? song.Path, song.Title, song.Artist, "",
         song.Id == null ? null : Pictures.Cover(song.Id));
 
-    internal static async void Save(Track track, bool quiet = false)
+    internal static string? FileOf(Track track) => Player.IsFile(track) ? track.Id : PathOf(track.Id);
+
+    // Deleting sends the file to the Recycle Bin. On a drive without one, Windows asks before removing it for good.
+    internal static bool Delete(Track track)
+    {
+        if (FileOf(track) is not { } path) return false;
+        try
+        {
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
+                Microsoft.VisualBasic.FileIO.UIOption.AllDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin,
+                Microsoft.VisualBasic.FileIO.UICancelOption.DoNothing);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Failed?.Invoke("Couldn’t delete that song. It may be open in another program.");
+            return false;
+        }
+        if (File.Exists(path)) return false;
+        Refresh();
+        return true;
+    }
+
+    internal static async void Save(Track track)
     {
         string id = track.Id;
         if (id.Length != 11 || Running.ContainsKey(id) || PathOf(id) != null) return;
@@ -83,7 +107,7 @@ internal static class Library
         catch (Exception error) when (error is AudioException or IOException or UnauthorizedAccessException)
         {
             Running.Remove(id);
-            if (!quiet) Failed?.Invoke(error is AudioException ? error.Message : $"Couldn’t save the song: {error.Message}");
+            Failed?.Invoke(error is AudioException ? error.Message : $"Couldn’t save the song: {error.Message}");
             Changed?.Invoke(id);
         }
     }

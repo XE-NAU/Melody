@@ -108,14 +108,24 @@
 
     <StackPanel>
         <local:SmoothBorder Style="{DynamicResource Card}" Padding="22,16">
-            <CheckBox x:Name="EnabledBox" Click="EnabledClick" AutomationProperties.AutomationId="ScoreEnabled"
-                      AutomationProperties.Name="Live scores">
-                <StackPanel>
-                    <TextBlock Text="Live scores" FontSize="15" FontWeight="SemiBold"/>
-                    <TextBlock Style="{DynamicResource Detail}" Margin="0,3,0,0"
-                               Text="Show the matches you follow on the widget and tell you when one starts."/>
-                </StackPanel>
-            </CheckBox>
+            <StackPanel>
+                <CheckBox x:Name="EnabledBox" Click="EnabledClick" AutomationProperties.AutomationId="ScoreEnabled"
+                          AutomationProperties.Name="Live scores">
+                    <StackPanel>
+                        <TextBlock Text="Live scores" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Style="{DynamicResource Detail}" Margin="0,3,0,0"
+                                   Text="Show the matches you follow on the widget and tell you when one starts."/>
+                    </StackPanel>
+                </CheckBox>
+                <Border Height="1" Background="{DynamicResource Line}" Margin="0,14"/>
+                <CheckBox x:Name="CommentaryBox" Click="CommentaryClick" AutomationProperties.AutomationId="ScoreCommentary"
+                          AutomationProperties.Name="Spoken commentary">
+                    <StackPanel>
+                        <TextBlock Text="Spoken commentary" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="CommentaryHint" Style="{DynamicResource Detail}" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </CheckBox>
+            </StackPanel>
         </local:SmoothBorder>
 
         <local:SmoothBorder Style="{DynamicResource Card}" Margin="0,14,0,0">

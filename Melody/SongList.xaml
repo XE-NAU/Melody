@@ -92,6 +92,10 @@
                                 Visibility="{Binding ShowRemove, RelativeSource={RelativeSource AncestorType=local:SongList}, Converter={StaticResource Visible}}"
                                 AutomationProperties.AutomationId="SongRemove"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Remove {0}'}"/>
+                        <Button Style="{StaticResource Glyph}" Content="&#xE74D;" Click="DeleteClick" ToolTip="Delete from this PC"
+                                Visibility="{Binding ShowDelete, RelativeSource={RelativeSource AncestorType=local:SongList}, Converter={StaticResource Visible}}"
+                                AutomationProperties.AutomationId="SongDelete"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Delete {0} from this PC'}"/>
                         <TextBlock Text="{Binding Duration}" Style="{StaticResource Detail}" TextWrapping="NoWrap"
                                    MinWidth="38" TextAlignment="Right" Margin="6,0,4,0" Typography.NumeralAlignment="Tabular"/>
                     </StackPanel>

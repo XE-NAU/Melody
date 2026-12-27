@@ -4,7 +4,7 @@ Melody is a Windows music player with a translucent desktop widget. Search for a
 
 ## Versions
 
-**v4.0** is an audio-only player with its own design: search suggestions, a now-playing screen with the queue, one-click downloads, team and league scores with logos, and a single Settings page. Routines, reminders and the old "Files & sources" page were removed. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
+**v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
 
 ## Getting started
 
@@ -29,10 +29,10 @@ The first time it needs to play or download a song, Melody fetches [yt-dlp](http
 
 ## Downloads
 
-- Every song row has a download button; the current song has one in the bottom bar.
+- Playing a song never saves it. Melody fetches a temporary copy to play and removes it once the queue has moved on; nothing temporary is left when you quit.
+- To keep a song, use the download button on its row, or the one in the bottom bar for the current song.
 - Songs are saved as audio files in your Music folder under `Melody`. Change the folder in **Settings**.
-- **Save songs when I play them** (on by default, in Settings) keeps a copy of each song you play.
-- **Downloads** lists what is saved. Saved songs play from the file, without internet.
+- **Downloads** lists what is saved. Saved songs play from the file, without internet, and stay until you delete them. The bin button on a row moves that file to the Recycle Bin; on a drive without one, Windows asks before removing it for good.
 
 Melody plays and saves audio from YouTube Music without an account. That is not an official YouTube feature and may stop working when the service changes. Only download music you have the right to keep.
 
@@ -44,15 +44,21 @@ Create playlists with the **+** on any song or from the sidebar. Reorder, rename
 
 Search for a football or cricket team or competition and follow it. Melody shows live, upcoming and finished matches for what you follow, with team logos, puts the current score on the widget, and shows an alert with a sound when a followed match starts. Data comes from ESPN's public feeds.
 
+Turn on **Spoken commentary** to hear updates for followed live matches while you work: in cricket each ball with the batter and bowler and the score after every over, in football kick-off, goals, red cards, half-time and full-time. The speaker button on the widget mutes and unmutes it. Melody words these updates itself from the match data.
+
 ## Clock and timer
 
 A clock and a countdown timer with presets. When the timer ends, an alarm rings until you dismiss it.
 
-## Widget and settings
+## Widget, tray and settings
 
-The widget sits on the desktop behind other windows (or on top, with the pin). It shows the current song with controls, the time, the running timer and a followed match. Drag it by the Melody name; it remembers its place.
+The widget sits on the desktop behind other windows (or on top, with the pin) and stays in view when you show the desktop with Win+D or a three-finger swipe down. It shows the current song with controls, the time, the running timer and a followed match. Drag it by the Melody name; it remembers its place. Right-click it to open Melody, change what it shows, hide it or quit.
 
-**Settings** has the download folder, the save-on-play switch, dark or light theme, and the widget options: show or hide, start with Windows, artwork style (cover, vinyl, buddy or your own looping clip) and background strength.
+Choose what the widget shows in **Settings**: everything, music, or scores only. The scores-only view is a small card you drag by its body; a click shows the next match. The size slider scales the widget from 60% to 150%.
+
+Closing the Melody window does not stop the music. Melody stays in the system tray beside the clock: click the icon to open it, right-click for play/pause, next, the widget and **Quit Melody**. Quit is also at the bottom of the sidebar.
+
+**Settings** has the download folder, dark or light theme, and the widget options: show or hide, start with Windows, what it shows, size, artwork style (cover, vinyl, buddy or your own looping clip) and background strength.
 
 ## Build and check
 

@@ -27,12 +27,30 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <local:SmoothBorder Radius="30" Stroke="#30FFFFFF" StrokeThickness="1" Padding="16,10,16,14">
+    <local:SmoothBorder x:Name="Card" Radius="30" Stroke="#30FFFFFF" StrokeThickness="1" Padding="16,10,16,14"
+                        PreviewMouseLeftButtonDown="CardPressed">
         <local:SmoothBorder.Background>
             <SolidColorBrush x:Name="GlassBrush" Color="#181B1E"/>
         </local:SmoothBorder.Background>
+        <local:SmoothBorder.LayoutTransform>
+            <ScaleTransform x:Name="Zoom"/>
+        </local:SmoothBorder.LayoutTransform>
+        <local:SmoothBorder.ContextMenu>
+            <ContextMenu Opened="MenuOpened">
+                <MenuItem Header="Open Melody" Click="OpenClick"/>
+                <Separator/>
+                <MenuItem x:Name="ViewFull" Header="Show everything" Tag="Full" Click="ViewClick"/>
+                <MenuItem x:Name="ViewMusic" Header="Show music" Tag="Music" Click="ViewClick"/>
+                <MenuItem x:Name="ViewScores" Header="Show scores only" Tag="Scores" Click="ViewClick"/>
+                <Separator/>
+                <MenuItem x:Name="PinItem" Header="Keep on top" Click="PinClick"/>
+                <MenuItem Header="Hide widget" Click="HideClick"/>
+                <Separator/>
+                <MenuItem Header="Quit Melody" Click="QuitClick"/>
+            </ContextMenu>
+        </local:SmoothBorder.ContextMenu>
         <StackPanel>
-            <DockPanel Margin="0,0,-4,8">
+            <DockPanel x:Name="Header" Margin="0,0,-4,8">
                 <Button DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="&#xE8A7;" Width="32" Height="32" FontSize="13"
                         Click="OpenClick" ToolTip="Open Melody" AutomationProperties.Name="Open Melody"/>
                 <Button DockPanel.Dock="Right" x:Name="PinButton" Click="PinClick" Style="{StaticResource Glyph}" Width="32"
@@ -45,7 +63,7 @@
                     <TextBlock Text="Melody" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0"/>
                 </StackPanel>
             </DockPanel>
-            <DockPanel>
+            <DockPanel x:Name="Music">
                 <local:SmoothBorder DockPanel.Dock="Left" Width="96" Height="96" Radius="22" ClipContent="True"
                                     Background="{DynamicResource Inset}" Margin="0,0,14,0">
                     <Grid>
@@ -72,7 +90,7 @@
                     </StackPanel>
                 </StackPanel>
             </DockPanel>
-            <DockPanel Margin="0,12,0,0">
+            <DockPanel x:Name="TimerRow" Margin="0,12,0,0">
                 <Button DockPanel.Dock="Right" x:Name="CountdownToggle" Visibility="Collapsed" Margin="6,0,0,0" Content="Pause"/>
                 <Button x:Name="CountdownLabel" Click="OpenClick" Tag="TimerPanel" HorizontalContentAlignment="Left"
                         Typography.NumeralAlignment="Tabular">
@@ -83,10 +101,14 @@
                     </StackPanel>
                 </Button>
             </DockPanel>
-            <Button Style="{StaticResource Row}" Padding="8,6" Margin="0,8,0,0" Background="#16808080" Click="ScoreClick"
-                    ToolTip="Scores" AutomationProperties.Name="Scores">
-                <local:ScoreCardView x:Name="ScoreView"/>
-            </Button>
+            <DockPanel x:Name="ScoreRow" Margin="0,8,0,0">
+                <Button x:Name="Voice" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Width="32" Height="32" FontSize="13"
+                        Margin="4,0,-4,0" Content="&#xE74F;" AutomationProperties.AutomationId="WidgetVoice"/>
+                <Button x:Name="ScoreButton" Style="{StaticResource Row}" Padding="8,6" Background="#16808080" Click="ScoreClick"
+                        ToolTip="Click for the next match" AutomationProperties.Name="Scores">
+                    <local:ScoreCardView x:Name="ScoreView"/>
+                </Button>
+            </DockPanel>
             <TextBlock x:Name="Message" Visibility="Collapsed" MaxHeight="54" Margin="2,8,0,0" Style="{StaticResource Detail}"
                        TextTrimming="CharacterEllipsis"/>
         </StackPanel>

@@ -54,6 +54,9 @@
                               Data="M2,9 L2,15 M9,3 L9,21 M16,7 L16,17 M23,10 L23,14" VerticalAlignment="Center"/>
                         <TextBlock Text="Melody" FontSize="21" FontWeight="SemiBold" Margin="11,0,0,0"/>
                     </StackPanel>
+                    <Button DockPanel.Dock="Bottom" Click="QuitClick" Margin="0,2,0,0" Background="Transparent"
+                            HorizontalContentAlignment="Left" Foreground="{DynamicResource Muted}" Content="Quit Melody"
+                            ToolTip="Stop the music and close Melody completely" AutomationProperties.AutomationId="SidebarQuit"/>
                     <Button x:Name="WidgetToggle" DockPanel.Dock="Bottom" Click="ToggleWidgetClick" Margin="0,10,0,0"
                             Background="Transparent" HorizontalContentAlignment="Left" Foreground="{DynamicResource Muted}"
                             AutomationProperties.AutomationId="WidgetToggle"/>
@@ -99,10 +102,10 @@
                                 <StackPanel>
                                     <TextBlock Text="Nothing saved yet" Style="{StaticResource Section}"/>
                                     <TextBlock Style="{StaticResource Detail}" Margin="0,6,0,0"
-                                               Text="Choose the download button beside any song, or let Melody save the songs you play. Saved songs play without internet."/>
+                                               Text="Choose the download button beside any song to keep it on this PC. Saved songs play without internet and stay here until you delete them."/>
                                 </StackPanel>
                             </local:SmoothBorder>
-                            <local:SongList x:Name="Downloads" AutomationProperties.AutomationId="LibrarySongs"/>
+                            <local:SongList x:Name="Downloads" ShowDelete="True" AutomationProperties.AutomationId="LibrarySongs"/>
                         </StackPanel>
 
                         <local:Playlists x:Name="Lists" Tag="PlaylistPanel" Visibility="Collapsed"/>
@@ -122,14 +125,8 @@
                                                        AutomationProperties.AutomationId="SettingsFolderPath"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
-                                    <CheckBox x:Name="SavePlayed" Click="SavePlayedClick" AutomationProperties.AutomationId="SettingsSavePlayed">
-                                        <StackPanel>
-                                            <TextBlock Text="Save songs when I play them"/>
-                                            <TextBlock Text="Each song you play is also kept in the folder above."
-                                                       Style="{StaticResource Detail}" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </CheckBox>
+                                    <TextBlock Style="{StaticResource Detail}" Margin="0,14,0,0"
+                                               Text="Songs are only saved when you choose the download button. Playing a song keeps a temporary copy that is removed afterwards."/>
                                 </StackPanel>
                             </local:SmoothBorder>
 
@@ -157,6 +154,26 @@
                                               Click="AutoStartClick" AutomationProperties.AutomationId="SettingsAutoStart"/>
                                     <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
                                     <DockPanel>
+                                        <StackPanel x:Name="Views" DockPanel.Dock="Right" Orientation="Horizontal" ToggleButton.Checked="ViewChecked">
+                                            <RadioButton Content="Everything" Tag="Full" Style="{StaticResource Chip}" GroupName="View"
+                                                         AutomationProperties.AutomationId="SettingsViewFull"/>
+                                            <RadioButton Content="Music" Tag="Music" Style="{StaticResource Chip}" GroupName="View"
+                                                         AutomationProperties.AutomationId="SettingsViewMusic"/>
+                                            <RadioButton Content="Scores only" Tag="Scores" Style="{StaticResource Chip}" GroupName="View"
+                                                         Margin="0" AutomationProperties.AutomationId="SettingsViewScores"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Shows"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,16,0,0">
+                                        <TextBlock x:Name="ScaleLabel" DockPanel.Dock="Right" Style="{StaticResource Detail}" MinWidth="44"
+                                                   TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                        <Slider x:Name="Scale" DockPanel.Dock="Right" Width="220" Minimum=".6" Maximum="1.5"
+                                                LargeChange=".1" SmallChange=".05" AutomationProperties.Name="Widget size"
+                                                AutomationProperties.AutomationId="SettingsScale"/>
+                                        <TextBlock Text="Size"/>
+                                    </DockPanel>
+                                    <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
+                                    <DockPanel>
                                         <StackPanel x:Name="Scenes" DockPanel.Dock="Right" Orientation="Horizontal" ToggleButton.Checked="SceneChecked" ButtonBase.Click="SceneClick">
                                             <RadioButton Content="Cover" Style="{StaticResource Chip}" GroupName="Scene"/>
                                             <RadioButton Content="Vinyl" Style="{StaticResource Chip}" GroupName="Scene"/>
@@ -175,11 +192,7 @@
                                 </StackPanel>
                             </local:SmoothBorder>
 
-                            <DockPanel Margin="6,16,0,0">
-                                <Button DockPanel.Dock="Right" Content="Quit Melody" Click="QuitClick"
-                                        AutomationProperties.AutomationId="SettingsQuit"/>
-                                <TextBlock x:Name="VersionLabel" Style="{StaticResource Detail}"/>
-                            </DockPanel>
+                            <TextBlock x:Name="VersionLabel" Style="{StaticResource Detail}" Margin="6,16,0,0"/>
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

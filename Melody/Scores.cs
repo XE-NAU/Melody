@@ -10,21 +10,25 @@ namespace Melody;
 internal sealed class ScorePreferences
 {
     public bool Enabled { get; set; } = true;
+    public bool Commentary { get; set; }
     public List<ScoreFollow> Following { get; set; } = [];
 }
 
 // Kind is "team" or "league"; Sport is "Soccer" or "Cricket"; League is the ESPN league slug or id when known.
 internal sealed record ScoreFollow(string Kind, string Sport, string Id, string Name, string? Logo, string? League);
 
+// Detail is an optional third line: the batters and bowler in cricket, the last scorer in football.
 internal sealed record ScoreCard(string Sport, string League, string HomeName, string? HomeLogo, string HomeScore,
-    string AwayName, string? AwayLogo, string AwayScore, string Status, bool Live);
+    string AwayName, string? AwayLogo, string AwayScore, string Status, bool Live, string Detail = "");
 
 // Score is the main figure ("2" or "161/3"); Note is the cricket detail in brackets ("18.3/20 ov, target 157").
-internal sealed record ScoreSide(string Id, string Name, string Short, string? Logo, string Score, string Note);
+internal sealed record ScoreSide(string Id, string Name, string Short, string? Logo, string Score, string Note,
+    bool Winner = false);
 
 // State is ESPN's "pre", "in" or "post". LeagueId is a slug for football ("eng.1") and a number for cricket ("8048").
+// Scorer is the last goal in football ("N. Jackson 16'").
 internal sealed record ScoreMatch(string Id, string Sport, string LeagueId, string League, DateTimeOffset Start,
-    string State, ScoreSide Home, ScoreSide Away, string Detail, string Summary)
+    string State, ScoreSide Home, ScoreSide Away, string Detail, string Summary, string Scorer = "")
 {
     public bool Live => State == "in";
 
@@ -47,8 +51,9 @@ internal sealed record ScoreMatch(string Id, string Sport, string LeagueId, stri
         }
     }
 
-    public ScoreCard ToCard() => new(Sport, League, Home.Short, Home.Logo, CardScore(Home),
-        Away.Short, Away.Logo, CardScore(Away), Status, Live);
+    // The card for the widget. A detail passed in (the batters and bowler from the live feed) replaces the last scorer.
+    public ScoreCard ToCard(string detail = "") => new(Sport, League, Home.Short, Home.Logo, CardScore(Home),
+        Away.Short, Away.Logo, CardScore(Away), Status, Live, detail == "" ? Scorer : detail);
 
     private static string CardScore(ScoreSide side) =>
         side.Note == "" ? side.Score : $"{side.Score} ({side.Note.Split(',')[0].Trim()})";
@@ -223,7 +228,8 @@ internal static class ScoreFeed
                 (leagueId, leagueName) = (known.Slug ?? "", known.Name ?? "");
             }
             matches.Add(new($"{sport}:{id}", sport, leagueId, leagueName, start, state, home, away, detail,
-                state == "pre" ? "" : Text(status, "summary")));
+                state == "pre" ? "" : Text(status, "summary"),
+                sport == "Soccer" && played ? ScoreVoice.Scorer(ScoreVoice.Plays(competition)) : ""));
         }
     }
 
@@ -237,8 +243,11 @@ internal static class ScoreFeed
         var score = Field(side, "score");
         string text = !played ? "" : score.ValueKind == JsonValueKind.Object ? Text(score, "displayValue") : Text(side, "score");
         var parts = text.Split('(', 2);
+        // The winner flag is a real true in football and the text "true" in cricket.
+        var winner = Field(side, "winner");
         return new(id, name, brief == "" ? name : brief, Logo(team), parts[0].Trim(),
-            parts.Length > 1 ? parts[1].Trim(' ', ')') : "");
+            parts.Length > 1 ? parts[1].Trim(' ', ')') : "",
+            winner.ValueKind == JsonValueKind.True || (winner.ValueKind == JsonValueKind.String && winner.GetString() == "true"));
     }
 
     // Reads the teams of one league: a football "teams" reply or the team list inside a cricket league scoreboard.
@@ -308,13 +317,13 @@ internal static class ScoreFeed
         return logo == "" ? null : logo;
     }
 
-    private static JsonElement Field(JsonElement node, string key) =>
+    internal static JsonElement Field(JsonElement node, string key) =>
         node.ValueKind == JsonValueKind.Object && node.TryGetProperty(key, out var value) ? value : default;
 
-    private static JsonElement First(JsonElement list) =>
+    internal static JsonElement First(JsonElement list) =>
         list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0] : default;
 
-    private static string Text(JsonElement node, string key)
+    internal static string Text(JsonElement node, string key)
     {
         var value = Field(node, key);
         return value.ValueKind is JsonValueKind.String or JsonValueKind.Number

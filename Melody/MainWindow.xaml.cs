@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -23,6 +23,7 @@ public partial class MainWindow : Window
 {
     private readonly Settings settings;
     private readonly Widget widget;
+    private readonly Tray tray;
     private readonly Player player = new();
     private readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -59,6 +60,7 @@ public partial class MainWindow : Window
         Downloads.PlayRequested += index => PlayList(Downloads.Tracks, index, "Downloads");
         Downloads.QueueRequested += PlayNext;
         Downloads.PlaylistRequested += OpenPicker;
+        Downloads.DeleteRequested += DeleteSong;
         Lists.PlayRequested += PlayList;
         Lists.Changed += ShowPlaylistLinks;
         Lists.Initialize(settings.Playlists, Save);
@@ -82,6 +84,8 @@ public partial class MainWindow : Window
         ClockTools.Changed += (time, countdown) =>
             widget.ShowClock(time, ClockTools.CanToggle ? countdown : null, ClockTools.IsPaused);
         Sports.CardChanged += widget.ScoreView.Show;
+        Sports.CommentaryChanged += widget.ShowCommentary;
+        widget.Voice.Click += (_, _) => Sports.SetCommentary(!Sports.Commentary);
 
         VolumeSlider.Value = settings.Volume;
         // The slider starts at zero, so a saved volume of zero raises no change and has to be applied here.
@@ -93,7 +97,15 @@ public partial class MainWindow : Window
             widget.ApplyAppearance();
             dirty = true;
         };
-        SavePlayed.IsChecked = settings.SaveWhenPlayed;
+        Scale.Value = settings.WidgetScale;
+        Scale.ValueChanged += (_, e) =>
+        {
+            settings.WidgetScale = e.NewValue;
+            ApplyAppearance();
+            dirty = true;
+        };
+        tray = new Tray(() => OpenApp(), () => PlayClick(this, new RoutedEventArgs()), player.Next,
+            () => SetWidgetVisible(!widget.IsVisible), Quit);
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         VersionLabel.Text = $"Melody {version?.Major}.{version?.Minor}";
         progress.Tick += Tick;
@@ -114,7 +126,9 @@ public partial class MainWindow : Window
         ReadStartup();
         ClockTools.StartClock();
         Sports.Initialize(settings.Scores, Save);
+        widget.ShowCommentary(Sports.Commentary);
         progress.Start();
+        Task.Run(() => AudioEngine.TrimCache(0));
         PrepareEngine();
     }
 
@@ -229,8 +243,8 @@ public partial class MainWindow : Window
 
     private void TrackStarted(Track track)
     {
-        if (settings.SaveWhenPlayed) Library.Save(track, quiet: true);
-        Task.Run(() => AudioEngine.TrimCache());
+        // Songs fetched for playing are temporary: only this one and the next stay until the queue moves on.
+        Task.Run(() => AudioEngine.TrimCache(2));
         if (radio && player.Index >= player.Queue.Count - 2) ExtendMix(track);
         if (RelatedTab.IsChecked == true) ShowRelated();
     }
@@ -269,6 +283,7 @@ public partial class MainWindow : Window
         RenderSave();
         RenderModes();
         widget.ShowTrack(track, player.Playing, player.Loading ? "Loading…" : null);
+        tray.Update(track?.Title, player.Playing, widget.IsVisible);
     }
 
     private void RenderSave()
@@ -598,10 +613,25 @@ public partial class MainWindow : Window
         Library.Refresh();
     }
 
-    private void SavePlayedClick(object sender, RoutedEventArgs e)
+    private void ViewChecked(object sender, RoutedEventArgs e)
     {
-        settings.SaveWhenPlayed = SavePlayed.IsChecked == true;
+        if (applying || !IsInitialized || e.OriginalSource is not RadioButton { Tag: string view }) return;
+        SetWidgetView(view);
+    }
+
+    internal void SetWidgetView(string view)
+    {
+        settings.WidgetView = view;
+        ApplyAppearance();
         Save();
+    }
+
+    private void DeleteSong(Track track)
+    {
+        string? file = Library.FileOf(track);
+        if (file != null && string.Equals(file, player.PlayingFile, StringComparison.OrdinalIgnoreCase))
+            ShowNotice("That song is playing from this file. Play something else, then delete it.");
+        else if (Library.Delete(track)) ShowNotice($"Deleted “{track.Title}” from this PC.");
     }
 
     private void ThemeChecked(object sender, RoutedEventArgs e)
@@ -658,6 +688,8 @@ public partial class MainWindow : Window
         DarkTheme.IsChecked = !light;
         LightTheme.IsChecked = light;
         foreach (RadioButton chip in Scenes.Children) chip.IsChecked = (string)chip.Content == settings.Scene;
+        foreach (RadioButton chip in Views.Children) chip.IsChecked = (string)chip.Tag == settings.WidgetView;
+        ScaleLabel.Text = $"{settings.WidgetScale:P0}";
         applying = false;
         widget.ApplyAppearance();
         TintTitleBar();
@@ -684,6 +716,7 @@ public partial class MainWindow : Window
         else widget.Hide();
         ShowWidget.IsChecked = visible;
         WidgetToggle.Content = visible ? "Hide desktop widget" : "Show desktop widget";
+        tray.Update(player.Current?.Title, player.Playing, visible);
         if (!persist) return;
         settings.WidgetVisible = visible;
         Save();
@@ -748,20 +781,18 @@ public partial class MainWindow : Window
         }
     }
 
-    private void QuitClick(object sender, RoutedEventArgs e)
+    private void QuitClick(object sender, RoutedEventArgs e) => Quit();
+
+    internal void Quit()
     {
-        closing = true;
-        Close();
+        EndSession();
+        Application.Current.Shutdown();
     }
 
-    private void WindowClosing(object? sender, CancelEventArgs e)
+    // Stops everything and saves. Also used when Windows signs out or shuts down.
+    internal void EndSession()
     {
-        if (!closing && widget.IsVisible)
-        {
-            e.Cancel = true;
-            Hide();
-            return;
-        }
+        if (closing) return;
         closing = true;
         progress.Stop();
         noticeTimer.Stop();
@@ -770,13 +801,27 @@ public partial class MainWindow : Window
         Sports.Stop();
         Library.Stop();
         player.Dispose();
+        tray.Dispose();
+        AudioEngine.TrimCache(0);
         try
         {
             settings.Save();
         }
         catch (Exception error) when (Settings.IsFileError(error))
         {
-            MessageBox.Show(this, $"Melody couldn’t save its settings.\n{error.Message}", "Melody");
+            MessageBox.Show($"Melody couldn’t save its settings.\n{error.Message}", "Melody");
         }
+    }
+
+    // Closing the window only puts it away. Melody keeps playing and stays reachable from the icon beside the clock.
+    private void WindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (closing) return;
+        e.Cancel = true;
+        Hide();
+        if (settings.TrayHintShown) return;
+        settings.TrayHintShown = true;
+        Save();
+        tray.Hint("Melody is still running. Click this icon to open it, or right-click it to quit.");
     }
 }

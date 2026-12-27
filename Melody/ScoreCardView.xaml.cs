@@ -15,7 +15,7 @@ public partial class ScoreCardView : UserControl
         Hint.Visibility = card is null ? Visibility.Visible : Visibility.Collapsed;
         Match.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(this, card is null ? "Follow teams in Scores"
-            : $"{card.HomeName} {card.HomeScore}, {card.AwayName} {card.AwayScore}, {(card.Live ? "live " : "")}{card.Status}");
+            : $"{card.HomeName} {card.HomeScore}, {card.AwayName} {card.AwayScore}, {(card.Live ? "live " : "")}{card.Status} {card.Detail}".TrimEnd());
         if (card is null) return;
 
         HomeLogo.Logo = card.HomeLogo;
@@ -29,6 +29,9 @@ public partial class ScoreCardView : UserControl
         LiveTag.Visibility = card.Live ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = card.Status;
         League.Text = card.League;
+        Detail.Text = card.Detail;
+        Detail.ToolTip = card.Detail == "" ? null : card.Detail;
+        Detail.Visibility = card.Detail == "" ? Visibility.Collapsed : Visibility.Visible;
     }
 }
 

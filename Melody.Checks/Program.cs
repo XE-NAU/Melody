@@ -71,6 +71,7 @@ internal static class Program
             // A file written by version 3, including the sections version 4 removed.
             File.WriteAllText(oldFile, """
                 {"Scene":"Buddy","WidgetOpacity":0.65,"Light":true,"Volume":7,"Repeat":9,"DownloadFolder":"relative",
+                 "WidgetScale":9,"WidgetView":"Huge","SaveWhenPlayed":true,
                  "Routines":[{"Name":"Chill","Link":"","Scene":"Vinyl","Light":false}],"Reminders":{"Items":[]},
                  "Shelf":{"Queue":[{"Title":"Queued — Artist","Link":"https://youtu.be/abcdefghijk"}],
                           "Favorites":[{"Title":"Kept — Artist","Link":"https://music.youtube.com/watch?v=ABCDEFGHIJK"},
@@ -80,7 +81,8 @@ internal static class Program
                  "Playlists":{"Items":[{"Name":"Focus","Tracks":[{"Title":"First — Artist","Link":"https://youtu.be/abc_12-ABCD"}]}]}}
                 """);
             var old = Load();
-            Check(old is { Scene: "Buddy", WidgetOpacity: .65, Light: true, Volume: 1, Repeat: RepeatMode.Off, DownloadFolder: null },
+            Check(old is { Scene: "Buddy", WidgetOpacity: .65, Light: true, Volume: 1, Repeat: RepeatMode.Off, DownloadFolder: null,
+                    WidgetScale: 1.5, WidgetView: "Full" },
                 "Earlier settings were not carried over or cleaned up");
             Check(old.Scores.Enabled && old.Scores.Following.Count == 0, "Earlier score settings broke loading");
             Check(old.Playlists.Items[0].Tracks.Single().Link == "https://www.youtube.com/watch?v=abc_12-ABCD",
@@ -91,13 +93,14 @@ internal static class Program
 
             var state = new Settings
             {
-                DownloadFolder = @"C:\Music\Melody", SaveWhenPlayed = false, Volume = .4, Repeat = RepeatMode.One, Shuffle = true
+                DownloadFolder = @"C:\Music\Melody", WidgetView = "Scores", WidgetScale = .7, Volume = .4, Repeat = RepeatMode.One, Shuffle = true
             };
             state.Scores.Following.Add(new("team", "Soccer", "359", "Arsenal", null, "eng.1"));
+            state.Scores.Commentary = true;
             File.WriteAllText(newFile, JsonSerializer.Serialize(state));
             var loaded = Load();
-            Check(loaded is { DownloadFolder: @"C:\Music\Melody", SaveWhenPlayed: false, Volume: .4, Repeat: RepeatMode.One, Shuffle: true } &&
-                  loaded.Scores.Following.Single() is { Id: "359", Name: "Arsenal", League: "eng.1" },
+            Check(loaded is { DownloadFolder: @"C:\Music\Melody", WidgetView: "Scores", WidgetScale: .7, Volume: .4, Repeat: RepeatMode.One, Shuffle: true } &&
+                  loaded.Scores.Commentary && loaded.Scores.Following.Single() is { Id: "359", Name: "Arsenal", League: "eng.1" },
                 "New settings did not survive a restart or the old file took priority");
         }
         finally
@@ -184,6 +187,14 @@ internal static class Program
             Check(AudioEngine.FindDownloaded(folder, "abc_12-ABCD") != null && AudioEngine.FindDownloaded(folder, "abcdefghijk") == null,
                 "Saved song lookup");
             Check(AudioEngine.ListDownloads(Path.Combine(folder, "missing")).Count == 0, "Missing folder");
+
+            // A second, older file for the same song: the row and the delete button must both mean the newest one.
+            var older = Path.Combine(folder, "First song [abc_12-ABCD].mp3");
+            File.WriteAllText(older, "");
+            File.SetLastWriteTime(older, DateTime.Now.AddDays(-2));
+            Library.Use(() => folder);
+            Check(Library.PathOf("abc_12-ABCD") == Library.Songs.First(song => song.Id == "abc_12-ABCD").Path &&
+                  Library.PathOf("abc_12-ABCD")!.EndsWith(".m4a"), "A song with two files pointed at the older file");
             Check(Settings.ValidFolder(folder) && !Settings.ValidFolder("Music") && !Settings.ValidFolder(null), "Folder rules");
 
             // A song file whose header has an edit list, plus the same four letters inside the audio data.

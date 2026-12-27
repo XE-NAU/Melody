@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 
 namespace Melody;
 
@@ -26,6 +26,7 @@ public partial class App : Application
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             listener = ThreadPool.RegisterWaitForSingleObject(activation,
                 (_, _) => Dispatcher.InvokeAsync(() => home.OpenApp()), null, Timeout.Infinite, false);
+            SessionEnding += (_, _) => home.EndSession();
             home.Start(e.Args.Contains("--widget"));
         }
         catch (Exception error) when (Settings.IsFileError(error))

@@ -52,6 +52,7 @@ internal sealed class Player : IDisposable
     public Track? Current => Index >= 0 && Index < queue.Count ? queue[Index] : null;
     public string Source { get; private set; } = "";
     public string Status { get; private set; } = "";
+    public string? PlayingFile { get; private set; }
     public bool Loading { get; private set; }
     public bool Playing { get; private set; }
     public RepeatMode Repeat { get; set; }
@@ -202,6 +203,7 @@ internal sealed class Player : IDisposable
         if (nextId == track.Id) nextId = null;
         media.Pause();
         media.Source = null;
+        PlayingFile = null;
         Loading = Playing = true;
         Status = "";
         Changed?.Invoke();
@@ -218,6 +220,7 @@ internal sealed class Player : IDisposable
                 file = await AudioEngine.DownloadAsync(track, AudioEngine.CacheFolder, fetched, token, forPlayback: true);
             }
             if (token.IsCancellationRequested || disposed) return;
+            PlayingFile = file;
 
             var item = new MediaPlaybackItem(MediaSource.CreateFromUri(new Uri(file)));
             var details = item.GetDisplayProperties();

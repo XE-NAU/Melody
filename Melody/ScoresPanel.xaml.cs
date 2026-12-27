@@ -12,8 +12,11 @@ public partial class ScoresPanel : UserControl
     private readonly DispatcherTimer refresh = new();
     private readonly DispatcherTimer rotation = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer talk = new() { Interval = TimeSpan.FromSeconds(17) };
     private readonly ScoreCatalog catalog = new();
     private readonly ScoreLoader loader = new();
+    private readonly ScoreCommentary commentary = new();
+    private readonly ScoreSpeaker speaker = new();
     private readonly HashSet<string> alerted = [];
     private Dictionary<string, string> states = [];
     private ScorePreferences prefs = new();
@@ -21,14 +24,17 @@ public partial class ScoresPanel : UserControl
     private CancellationTokenSource? loading;
     private CancellationTokenSource? lookup;
     private CancellationTokenSource? download;
+    private CancellationTokenSource? listening;
     private List<ScoreMatch> matches = [];
     private List<ScoreMatch> cards = [];
+    private ScoreCard? shownCard;
     private int index;
     private int shown = PageSize;
-    private bool catalogBusy, catalogFailed;
+    private bool catalogBusy, catalogFailed, talkBusy, speechFailed;
     private string feedNote = "";
 
     internal event Action<ScoreCard?>? CardChanged;
+    internal event Action<bool>? CommentaryChanged;
 
     public ScoresPanel()
     {
@@ -36,19 +42,28 @@ public partial class ScoresPanel : UserControl
         refresh.Tick += (_, _) => _ = RefreshAsync();
         rotation.Tick += (_, _) => NextCard();
         typing.Tick += SearchOnline;
+        talk.Tick += (_, _) => _ = TalkAsync();
         catalog.Changed += DrawResults;
+        speaker.Failed += () =>
+        {
+            speechFailed = true;
+            DrawSwitches();
+        };
         Suggestions.ItemsSource = ScoreCatalog.Popular.Select(follow => new ScoreRow(follow, false)).ToList();
+        DrawSwitches();
         DrawResults();
         DrawFollowing();
         DrawMatches();
     }
+
+    internal bool Commentary => prefs.Commentary;
 
     internal void Initialize(ScorePreferences preferences, Action save)
     {
         prefs = preferences;
         this.save = save;
         prefs.Following = (prefs.Following ?? []).Where(ScoreBoard.Valid).DistinctBy(ScoreBoard.Key).ToList();
-        EnabledBox.IsChecked = prefs.Enabled;
+        DrawSwitches();
         DrawFollowing();
         Restart();
     }
@@ -58,10 +73,14 @@ public partial class ScoresPanel : UserControl
         refresh.Stop();
         rotation.Stop();
         typing.Stop();
+        talk.Stop();
         loading?.Cancel();
         lookup?.Cancel();
         download?.Cancel();
-        loading = lookup = download = null;
+        listening?.Cancel();
+        loading = lookup = download = listening = null;
+        speaker.Dispose();
+        commentary.Clear();
         ScoreAlert.CloseAll();
     }
 
@@ -72,13 +91,38 @@ public partial class ScoresPanel : UserControl
         ShowCard();
     }
 
-    // Following and the switch
+    // Turns spoken commentary on or off. Turning it off stops any speech at once.
+    internal void SetCommentary(bool on)
+    {
+        bool changed = prefs.Commentary != on;
+        prefs.Commentary = on;
+        if (changed) save?.Invoke();
+        DrawSwitches();
+        ApplyCommentary();
+        if (changed) CommentaryChanged?.Invoke(on);
+    }
+
+    // Following and the switches
 
     private void EnabledClick(object sender, RoutedEventArgs e)
     {
         prefs.Enabled = EnabledBox.IsChecked == true;
         save?.Invoke();
+        DrawSwitches();
         Restart();
+        ApplyCommentary();
+    }
+
+    private void CommentaryClick(object sender, RoutedEventArgs e) => SetCommentary(CommentaryBox.IsChecked == true);
+
+    private void DrawSwitches()
+    {
+        EnabledBox.IsChecked = prefs.Enabled;
+        CommentaryBox.IsChecked = prefs.Commentary;
+        CommentaryBox.IsEnabled = prefs.Enabled;
+        CommentaryHint.Text = !prefs.Enabled ? "Turn on Live scores to hear commentary."
+            : speechFailed ? "Windows could not speak on this PC. Check that a voice and a sound device are available."
+            : "Hear each ball and each goal of your live matches while you work, your own teams first.";
     }
 
     private void FollowClick(object sender, RoutedEventArgs e)
@@ -238,6 +282,7 @@ public partial class ScoresPanel : UserControl
         UpdateCards();
         refresh.Interval = ScoreBoard.RefreshDelay(matches, now);
         refresh.Start();
+        _ = TalkAsync();
     }
 
     // Shows the match-start popup the first time a followed match is seen live.
@@ -288,7 +333,51 @@ public partial class ScoresPanel : UserControl
     {
         rotation.Stop();
         if (cards.Count > 1) rotation.Start();
-        CardChanged?.Invoke(cards.Count == 0 ? null : cards[index].ToCard());
+        shownCard = CurrentCard();
+        CardChanged?.Invoke(shownCard);
+    }
+
+    private ScoreCard? CurrentCard() =>
+        cards.Count == 0 ? null : cards[index].ToCard(commentary.Detail(cards[index].Id));
+
+    // Spoken commentary
+
+    private bool Talking => prefs.Enabled && prefs.Commentary;
+
+    // Starts listening when commentary is wanted; otherwise stops the polling and any speech at once.
+    private void ApplyCommentary()
+    {
+        if (Talking)
+        {
+            talk.Start();
+            _ = TalkAsync();
+            return;
+        }
+        talk.Stop();
+        listening?.Cancel();
+        listening = null;
+        speaker.Stop();
+        commentary.Clear();
+        if (!Equals(shownCard, CurrentCard())) ShowCard();
+    }
+
+    // Asks what is new in the live matches and says it. Runs after every score refresh and, while a match is live,
+    // every few seconds in between. With nothing live it makes no requests.
+    private async Task TalkAsync()
+    {
+        if (!Talking || talkBusy) return;
+        talkBusy = true;
+        var request = listening ??= new CancellationTokenSource();
+        var lines = await commentary.PollAsync(matches, prefs.Following, request.Token);
+        talkBusy = false;
+        if (request.IsCancellationRequested || !Talking) return;
+        foreach (string line in lines) speaker.Say(line);
+        if (matches.Any(match => match.Live)) talk.Start();
+        else talk.Stop();
+        var card = CurrentCard();
+        if (Equals(card, shownCard)) return;
+        shownCard = card;
+        CardChanged?.Invoke(card);
     }
 }
 

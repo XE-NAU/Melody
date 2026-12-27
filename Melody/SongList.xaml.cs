@@ -43,6 +43,7 @@ public partial class SongList : UserControl
     public static readonly DependencyProperty ShowActionsProperty = Option(nameof(ShowActions), true);
     public static readonly DependencyProperty ShowRemoveProperty = Option(nameof(ShowRemove), false);
     public static readonly DependencyProperty ShowMoveProperty = Option(nameof(ShowMove), false);
+    public static readonly DependencyProperty ShowDeleteProperty = Option(nameof(ShowDelete), false);
 
     private static DependencyProperty Option(string name, bool value) =>
         DependencyProperty.Register(name, typeof(bool), typeof(SongList), new PropertyMetadata(value));
@@ -66,6 +67,9 @@ public partial class SongList : UserControl
     public bool ShowActions { get => (bool)GetValue(ShowActionsProperty); set => SetValue(ShowActionsProperty, value); }
     public bool ShowRemove { get => (bool)GetValue(ShowRemoveProperty); set => SetValue(ShowRemoveProperty, value); }
     public bool ShowMove { get => (bool)GetValue(ShowMoveProperty); set => SetValue(ShowMoveProperty, value); }
+    public bool ShowDelete { get => (bool)GetValue(ShowDeleteProperty); set => SetValue(ShowDeleteProperty, value); }
+
+    internal event Action<Track>? DeleteRequested;
 
     internal IReadOnlyList<Track> Tracks => items.Select(item => item.Track).ToArray();
     internal int Count => items.Count;
@@ -116,6 +120,7 @@ public partial class SongList : UserControl
     private void SaveClick(object sender, RoutedEventArgs e) => Library.Save(Item(sender).Track);
     private void QueueClick(object sender, RoutedEventArgs e) => QueueRequested?.Invoke(Item(sender).Track);
     private void RemoveClick(object sender, RoutedEventArgs e) => RemoveRequested?.Invoke(IndexOf(sender));
+    private void DeleteClick(object sender, RoutedEventArgs e) => DeleteRequested?.Invoke(Item(sender).Track);
     private void UpClick(object sender, RoutedEventArgs e) => MoveRequested?.Invoke(IndexOf(sender), -1);
     private void DownClick(object sender, RoutedEventArgs e) => MoveRequested?.Invoke(IndexOf(sender), 1);
 
