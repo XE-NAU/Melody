@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Media;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,12 +12,15 @@ public partial class TimePanel : UserControl
     private readonly Countdown _timer = new();
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Window? _alarm;
+    private TimeSpan _finished;
     private DateTime _lastSecond;
     private string? _lastStatus;
+    private bool _matchingPresets;
 
     public TimePanel()
     {
         InitializeComponent();
+        SetFields(TimeSpan.FromMinutes(25));
         _ticker.Tick += (_, _) => Refresh(DateTimeOffset.Now);
     }
 
@@ -74,8 +76,8 @@ public partial class TimePanel : UserControl
         if (!clockChanged && status == _lastStatus) return;
 
         _lastStatus = status;
-        Setup.Visibility = _timer.IsActive ? Visibility.Collapsed : Visibility.Visible;
-        Active.Visibility = _timer.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        Setup.Visibility = _timer.IsActive ? Visibility.Hidden : Visibility.Visible;
+        Active.Visibility = _timer.IsActive ? Visibility.Visible : Visibility.Hidden;
         TimerState.Text = !_timer.IsActive ? "Ready" : _timer.IsPaused ? "Paused" : "Running";
         if (_timer.IsActive)
         {
@@ -95,6 +97,15 @@ public partial class TimePanel : UserControl
         return seconds >= 3600 ? $"{seconds / 3600:00}:{minutes}" : minutes;
     }
 
+    private void ArrangeCards(object sender, SizeChangedEventArgs e)
+    {
+        // Side by side when both cards fit, otherwise the clock sits above the timer.
+        bool wide = e.NewSize.Width >= 660;
+        DockPanel.SetDock(ClockCard, wide ? Dock.Left : Dock.Top);
+        ClockCard.Width = wide ? (e.NewSize.Width - 16) / 2 : double.NaN;
+        ClockCard.Margin = wide ? new Thickness(0, 0, 16, 0) : new Thickness(0, 0, 0, 16);
+    }
+
     private void SelectField(object sender, KeyboardFocusChangedEventArgs e) =>
         ((TextBox)sender).SelectAll();
 
@@ -104,11 +115,23 @@ public partial class TimePanel : UserControl
         if (!field.IsKeyboardFocused) e.Handled = field.Focus();
     }
 
-    private void PresetClick(object sender, RoutedEventArgs e)
+    private void FieldChanged(object sender, TextChangedEventArgs e)
     {
-        int minutes = int.Parse((string)((Button)sender).Tag, CultureInfo.InvariantCulture);
-        SetFields(TimeSpan.FromMinutes(minutes));
+        // A preset stays selected only while the fields still hold its duration.
+        bool valid = ReadFields(out var duration);
+        _matchingPresets = true;
+        foreach (RadioButton preset in Presets.Children)
+            preset.IsChecked = valid && duration == PresetDuration(preset);
+        _matchingPresets = false;
     }
+
+    private void PresetChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_matchingPresets) SetFields(PresetDuration((RadioButton)sender));
+    }
+
+    private static TimeSpan PresetDuration(RadioButton preset) =>
+        TimeSpan.FromMinutes(int.Parse((string)preset.Tag, CultureInfo.InvariantCulture));
 
     private void SetFields(TimeSpan duration)
     {
@@ -116,6 +139,15 @@ public partial class TimePanel : UserControl
         Minutes.Text = duration.Minutes.ToString("00");
         Seconds.Text = duration.Seconds.ToString("00");
         Validation.Visibility = Visibility.Collapsed;
+    }
+
+    private bool ReadFields(out TimeSpan duration)
+    {
+        duration = default;
+        if (!ReadField(Hours, 99, out int hours) || !ReadField(Minutes, 59, out int minutes) ||
+            !ReadField(Seconds, 59, out int seconds)) return false;
+        duration = new TimeSpan(hours, minutes, seconds);
+        return duration > TimeSpan.Zero;
     }
 
     private static bool ReadField(TextBox field, int max, out int value)
@@ -129,23 +161,25 @@ public partial class TimePanel : UserControl
     {
         if (e.Key != Key.Enter || e.OriginalSource is not TextBox) return;
         e.Handled = true;
-        StartTimer();
+        StartFromFields();
     }
 
-    private void StartClick(object sender, RoutedEventArgs e) => StartTimer();
+    private void StartClick(object sender, RoutedEventArgs e) => StartFromFields();
 
-    private void StartTimer()
+    private void StartFromFields()
     {
-        if (!ReadField(Hours, 99, out int hours) || !ReadField(Minutes, 59, out int minutes) ||
-            !ReadField(Seconds, 59, out int seconds) || hours + minutes + seconds == 0)
+        if (ReadFields(out var duration))
         {
-            Validation.Text = "Set at least 1 second. Use 0–99 hours and 0–59 minutes and seconds.";
-            Validation.Visibility = Visibility.Visible;
+            StartTimer(duration);
             return;
         }
+        Validation.Text = "Set at least 1 second. Use 0–99 hours and 0–59 minutes and seconds.";
+        Validation.Visibility = Visibility.Visible;
+    }
 
+    private void StartTimer(TimeSpan duration)
+    {
         _alarm?.Close();
-        var duration = new TimeSpan(hours, minutes, seconds);
         SetFields(duration);
         var now = DateTimeOffset.Now;
         _timer.Start(duration, now);
@@ -170,26 +204,38 @@ public partial class TimePanel : UserControl
 
     private void ShowAlarm(TimeSpan duration)
     {
+        _alarm?.Close();
+        _finished = duration;
         // No owner: hiding or minimizing the player must not hide the alert.
         _alarm = new Window
         {
             Title = "Melody timer",
-            Width = 340,
+            Width = 408,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize,
             AllowsTransparency = true,
             Background = Brushes.Transparent,
+            UseLayoutRounding = true,
             Topmost = true,
-            ShowActivated = false,
             ContentTemplate = (DataTemplate)FindResource("TimerAlarm"),
             Content = $"Your {Format(duration)} timer has finished."
         };
-        _alarm.Closed += (_, _) => _alarm = null;
+        // Every way of closing the alert, including Alt+F4, also silences the alarm.
+        _alarm.Closed += (_, _) =>
+        {
+            AlarmSound.Stop();
+            _alarm = null;
+        };
         _alarm.Show();
-        SystemSounds.Exclamation.Play();
+        _alarm.Activate();
+        AlarmSound.Start();
     }
 
+    private void FocusDismiss(object sender, RoutedEventArgs e) => ((Button)sender).Focus();
+
     private void DismissClick(object sender, RoutedEventArgs e) => _alarm?.Close();
+
+    private void RestartClick(object sender, RoutedEventArgs e) => StartTimer(_finished);
 }

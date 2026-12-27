@@ -2,7 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using Melody;
-using RepeatMode = Windows.Media.MediaPlaybackAutoRepeatMode;
+using Track = Melody.GuestCatalog.Track;
 
 internal static class Program
 {
@@ -14,29 +14,18 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        Check(YouTube.ValidLink("https://music.youtube.com/playlist?list=example"), "Music playlist");
-        Check(YouTube.ValidLink("https://youtu.be/example?t=24"), "Shared video");
-        foreach (var bad in new[] { "file:///C:/app.exe", "https://youtube.com.example.org/watch",
-                     "https://user@youtube.com/watch", "http://youtube.com/watch", "not a link" })
-            Check(!YouTube.ValidLink(bad), "Invalid link accepted");
-
-        var timer = new SleepTimer();
         var now = DateTimeOffset.UtcNow;
-        timer.Start(now, 2, "edge");
-        Check(timer.TakeExpired(now.AddSeconds(119)) == null, "Paused early");
-        Check(timer.TakeExpired(now.AddMinutes(2)) == "edge", "Did not pause original player");
-        Check(timer.TakeExpired(now.AddMinutes(3)) == null, "Paused twice");
-        timer.Start(now, 1, "local");
-        timer.Cancel();
-        Check(timer.TakeExpired(now.AddMinutes(2)) == null, "Cancelled timer fired");
-        CheckWallpaper();
-        CheckPreviousSettings();
-        CheckTrackShelf();
-        CheckGuestLibrary();
-        if (args.Contains("--catalog")) CheckLiveSearch().GetAwaiter().GetResult();
-        CheckPlaybackAndClock(now);
-        CheckDashboard(now);
-        Console.WriteLine("Links, sleep timer and wallpaper recovery passed.");
+        CheckSettings();
+        CheckLinks();
+        CheckCatalog();
+        CheckDownloads();
+        CheckQueue();
+        CheckCountdown(now);
+        CheckScores();
+        CheckShapes();
+        if (args.Contains("--catalog")) CheckLiveCatalog().GetAwaiter().GetResult();
+        if (args.Contains("--scores")) CheckLiveScores().GetAwaiter().GetResult();
+        Console.WriteLine("Offline checks passed.");
 
         if (!args.Contains("--desktop")) return;
         var app = new Application();
@@ -58,266 +47,336 @@ internal static class Program
                 art.SetScene("Clip", null);
                 Check(failed && art.Vinyl.IsVisible, "Missing video did not restore artwork");
                 Console.WriteLine("Animated artwork and clip recovery passed.");
-                int clipIndex = Array.IndexOf(args, "--clip");
-                if (clipIndex >= 0)
-                {
-                    var path = Path.GetFullPath(args[clipIndex + 1]);
-                    art.Failed += Console.Error.WriteLine;
-                    art.SetScene("Clip", path);
-                    art.SetPlaying(true);
-                    var clip = (System.Windows.Controls.MediaElement)art.ClipHost.Children[0];
-                    clip.MediaFailed += (_, e) => Console.Error.WriteLine(e.ErrorException);
-                    for (var i = 0; i < 50 && (!clip.HasVideo || clip.Position == TimeSpan.Zero); i++)
-                        await Task.Delay(100);
-                    Check(clip.HasVideo && clip.IsMuted && clip.Position > TimeSpan.Zero,
-                        $"Clip: video={clip.HasVideo}, muted={clip.IsMuted}, position={clip.Position}, loaded={clip.IsLoaded}");
-                    var ended = false;
-                    clip.MediaEnded += (_, _) => ended = true;
-                    clip.Position = clip.NaturalDuration.TimeSpan - TimeSpan.FromMilliseconds(200);
-                    await Task.Delay(1200);
-                    Check(ended && clip.Position > TimeSpan.Zero && clip.Position < TimeSpan.FromSeconds(2),
-                        "Clip did not loop");
-                    art.SetPlaying(false);
-                    Console.WriteLine("Muted clip playback and looping passed.");
-                }
-                try
-                {
-                    _ = Desktop.Current();
-                    Console.WriteLine("Windows wallpaper read passed (no changes).");
-                }
-                catch (InvalidOperationException error)
-                {
-                    Console.WriteLine(error.Message);
-                }
-                var browser = new BrowserMedia();
-                var sources = await browser.RefreshAsync();
-                Console.WriteLine($"Windows media API returned {sources.Count} supported sessions.");
-                if (args.Contains("--scores"))
-                {
-                    foreach (var sport in new[] { "Cricket", "Soccer" })
-                    {
-                        var matches = await ScoreFeed.FetchAsync(sport, CancellationToken.None);
-                        Check(matches != null && matches.Count > 0, $"No {sport} scores received");
-                        Console.WriteLine($"{sport} feed: {matches!.Count} games, example: {matches[0].Card}");
-                    }
-                }
-                if (args.Contains("--fixture"))
-                {
-                    var fixture = sources.SingleOrDefault(s => s.Title == "Melody-Check-9147" && s.App == "Edge");
-                    if (fixture == null)
-                    {
-                        var manager = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-                        foreach (var session in manager.GetSessions())
-                        {
-                            var track = await session.TryGetMediaPropertiesAsync();
-                            if (track.Title == "Melody-Check-9147")
-                                Console.WriteLine($"Fixture identifier: {session.SourceAppUserModelId}");
-                        }
-                        Console.Error.WriteLine("Edge fixture session not found.");
-                        Environment.ExitCode = 1;
-                        return;
-                    }
-                    Check(fixture.Playing, "Fixture not playing");
-                    Check(await fixture.PauseAsync(), "Browser declined pause");
-                    await Task.Delay(900);
-                    var paused = (await browser.RefreshAsync()).Single(s => s.Id == fixture.Id);
-                    Check(!paused.Playing, "Pause not reflected in Windows");
-                    Check(await paused.ToggleAsync(), "Browser declined resume");
-                    await Task.Delay(900);
-                    Check((await browser.RefreshAsync()).Any(s => s.Id == fixture.Id && s.Playing), "Resume failed");
-                    Check(await paused.NextAsync(), "Browser declined next track");
-                    await Task.Delay(900);
-                    var next = (await browser.RefreshAsync()).Single(s => s.Id == fixture.Id);
-                    Check(next.Title == "Melody-Check-9147-next", "Next track not reflected in Windows");
-                    Check(await next.PreviousAsync(), "Browser declined previous track");
-                    await Task.Delay(900);
-                    Check((await browser.RefreshAsync()).Any(s => s.Id == fixture.Id && s.Title == fixture.Title),
-                        "Previous track not reflected in Windows");
-                    Console.WriteLine("Edge pause, resume, next, previous and session continuity passed.");
-                }
+                if (args.Contains("--audio")) await CheckLiveAudio();
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.Message);
+                Environment.ExitCode = 1;
             }
             finally { host.Close(); }
         };
         app.Run(host);
     }
 
-    private static void CheckPreviousSettings()
+    private static void CheckSettings()
     {
         var root = Directory.CreateTempSubdirectory("MelodyUpgrade-").FullName;
-        var oldFolder = Directory.CreateDirectory(Path.Combine(root, "Melo")).FullName;
-        var newFolder = Directory.CreateDirectory(Path.Combine(root, "Melody")).FullName;
-        var oldFile = Path.Combine(oldFolder, "settings.json");
-        var newFile = Path.Combine(newFolder, "settings.json");
         try
         {
+            var oldFile = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Melo")).FullName, "settings.json");
+            var newFile = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Melody")).FullName, "settings.json");
             Settings Load() => Settings.Load(Settings.ExistingPath(root, "settings.json"));
-            File.WriteAllText(oldFile, """{"Scene":"Buddy","WidgetOpacity":0.65}""");
-            Check(Load() is { Scene: "Buddy", WidgetOpacity: .65 }, "Previous widget preferences were not found");
-            File.WriteAllText(newFile, """{"Scene":"Clip","WidgetOpacity":0.8}""");
-            Check(Load() is { Scene: "Clip", WidgetOpacity: .8 }, "Old preferences overrode Melody settings");
+
+            // A file written by version 3, including the sections version 4 removed.
+            File.WriteAllText(oldFile, """
+                {"Scene":"Buddy","WidgetOpacity":0.65,"Light":true,"Volume":7,"Repeat":9,"DownloadFolder":"relative",
+                 "Routines":[{"Name":"Chill","Link":"","Scene":"Vinyl","Light":false}],"Reminders":{"Items":[]},
+                 "Shelf":{"Queue":[{"Title":"Queued — Artist","Link":"https://youtu.be/abcdefghijk"}],
+                          "Favorites":[{"Title":"Kept — Artist","Link":"https://music.youtube.com/watch?v=ABCDEFGHIJK"},
+                                       {"Title":"A mix","Link":"https://music.youtube.com/playlist?list=PL1234"}]},
+                 "PendingRestore":null,
+                 "Scores":{"Enabled":true,"Cricket":true,"SoccerTeams":{"1":"A"}},
+                 "Playlists":{"Items":[{"Name":"Focus","Tracks":[{"Title":"First — Artist","Link":"https://youtu.be/abc_12-ABCD"}]}]}}
+                """);
+            var old = Load();
+            Check(old is { Scene: "Buddy", WidgetOpacity: .65, Light: true, Volume: 1, Repeat: RepeatMode.Off, DownloadFolder: null },
+                "Earlier settings were not carried over or cleaned up");
+            Check(old.Scores.Enabled && old.Scores.Following.Count == 0, "Earlier score settings broke loading");
+            Check(old.Playlists.Items[0].Tracks.Single().Link == "https://www.youtube.com/watch?v=abc_12-ABCD",
+                "Earlier playlists were lost");
+            Check(old.Playlists.Items.Count == 2 && old.Playlists.Items[1] is { Name: "Saved songs" } kept &&
+                  kept.Tracks.Select(track => track.Title).SequenceEqual(["Kept — Artist", "Queued — Artist"]) &&
+                  !JsonSerializer.Serialize(old).Contains("Shelf"), "Songs kept in version 3 were not moved into a playlist");
+
+            var state = new Settings
+            {
+                DownloadFolder = @"C:\Music\Melody", SaveWhenPlayed = false, Volume = .4, Repeat = RepeatMode.One, Shuffle = true
+            };
+            state.Scores.Following.Add(new("team", "Soccer", "359", "Arsenal", null, "eng.1"));
+            File.WriteAllText(newFile, JsonSerializer.Serialize(state));
+            var loaded = Load();
+            Check(loaded is { DownloadFolder: @"C:\Music\Melody", SaveWhenPlayed: false, Volume: .4, Repeat: RepeatMode.One, Shuffle: true } &&
+                  loaded.Scores.Following.Single() is { Id: "359", Name: "Arsenal", League: "eng.1" },
+                "New settings did not survive a restart or the old file took priority");
         }
         finally
         {
-            File.Delete(oldFile);
-            File.Delete(newFile);
-            Directory.Delete(oldFolder);
-            Directory.Delete(newFolder);
-            Directory.Delete(root);
+            Directory.Delete(root, true);
         }
-        Console.WriteLine("Previous settings import and Melody preference priority passed.");
+        Console.WriteLine("Settings upgrade and persistence passed.");
     }
 
-    private static void CheckTrackShelf()
+    private static void CheckLinks()
     {
         const string link = "https://music.youtube.com/watch?v=abc_12-ABCD";
-        var item = TrackShelfState.Create("Test", link + "&list=PL1234&si=discard");
-        Check(item?.Link == link, "Song link retained sharing parameters");
+        Check(TrackShelfState.Create("Test", link + "&list=PL1234&si=discard")?.Link == link, "Song link kept sharing parameters");
         Check(TrackShelfState.TryNormalize("https://youtu.be/abc_12-ABCD?si=discard", out var shortLink) &&
-            shortLink == "https://www.youtube.com/watch?v=abc_12-ABCD", "Shared YouTube link");
+            shortLink == "https://www.youtube.com/watch?v=abc_12-ABCD", "Shared link");
         Check(!TrackShelfState.TryNormalize("https://youtube.com.example.com/watch?v=abc_12-ABCD", out _) &&
-              !TrackShelfState.TryNormalize(link + "&v=wrong", out _), "Invalid queue target accepted");
-        var shelf = new TrackShelfState
-        {
-            Queue = [new("A", link), new("Duplicate", link + "&t=5"), new("Bad", "not music")],
-            Favorites = [new("Playlist", "https://music.youtube.com/playlist?list=PL1234&si=discard")]
-        };
-        var loaded = JsonSerializer.Deserialize<TrackShelfState>(JsonSerializer.Serialize(shelf))!;
-        Check(loaded.Queue.Single().Title == "A" &&
-            loaded.Favorites.Single().Link == "https://music.youtube.com/playlist?list=PL1234", "Queue persistence or deduplication");
-        var playlist = loaded.Favorites.Single().Link;
-        Check(TrackShelfState.MatchesPlayback(link, "abc_12-ABCD", null) &&
-              !TrackShelfState.MatchesPlayback(link, "differentId", null), "Manual track change must detach the Melody queue");
-        Check(TrackShelfState.MatchesPlayback(playlist, "abc_12-ABCD", "PL1234") &&
-              !TrackShelfState.MatchesPlayback(playlist, "abc_12-ABCD", null), "A single track cannot finish a playlist");
-        Console.WriteLine("Online tracks, saved playlists and share parameter removal passed.");
+              !TrackShelfState.TryNormalize(link + "&v=wrong", out _), "Invalid link accepted");
+
+        var lists = new PlaylistCollection();
+        var list = lists.Create("  Study  ") ?? throw new InvalidOperationException("Could not create playlist");
+        Check(lists.Create("study") == null && lists.Create("  ") == null, "Duplicate or empty playlist accepted");
+        var song = new Track("abc_12-ABCD", "First song", "First artist", "4:08", null);
+        Check(lists.Add(list, GuestCatalog.ToEntry(song)) && !lists.Add(list, new("Alias", link)) &&
+              lists.Add(list, new("Second", "https://www.youtube.com/watch?v=abcdefghijk")), "Playlist add or duplicate detection");
+        Check(lists.Rename(list, "Focus"), "Could not rename playlist");
+        var saved = JsonSerializer.Deserialize<PlaylistCollection>(JsonSerializer.Serialize(lists))!.Items.Single();
+        Check(saved.Name == "Focus" && saved.Tracks.Count == 2, "Playlist lost on restart");
+        Check(GuestCatalog.FromEntry(saved.Tracks[0]) is { Id: "abc_12-ABCD", Title: "First song", Artist: "First artist" } restored &&
+              restored.Thumbnail?.Host == "i.ytimg.com", "Playlist song did not turn back into a playable track");
+        Check(GuestCatalog.FromEntry(new("Mix", "https://music.youtube.com/playlist?list=PL1234")) == null, "Playlist link treated as a song");
+        Console.WriteLine("Links and playlists passed.");
     }
 
-    private static void CheckGuestLibrary()
+    private static void CheckCatalog()
     {
-        var catalog = GuestCatalog.Parse("""
+        var results = GuestCatalog.Parse("""
             {"continuationContents":{"musicShelfContinuation":{"contents":[
             {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"abc_12-ABCD"},
             "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"First song"}]}}},
             {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"First artist"},{"text":" • "},{"text":"4:08"}]}}}]}},
             {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"invalid"}}}]}}}
             """u8.ToArray());
-        Check(catalog.Items.Single() is { Title: "First song", Artist: "First artist", Duration: "4:08" },
-            "Search metadata or invalid result filtering failed");
-        var lists = new PlaylistCollection();
-        var list = lists.Create("  Study  ") ?? throw new InvalidOperationException("Could not create playlist");
-        Check(lists.Create("study") == null && lists.Create("  ") == null, "Duplicate or empty playlist accepted");
-        Check(lists.Add(list, new("First", "https://youtu.be/abc_12-ABCD")) &&
-              !lists.Add(list, new("Alias", "https://music.youtube.com/watch?v=abc_12-ABCD")) &&
-              lists.Add(list, new("Second", "https://www.youtube.com/watch?v=abcdefghijk")),
-            "Playlist duplicate detection or add failed");
-        Check(lists.Rename(list, "Focus"), "Could not rename playlist");
-        var settings = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(new Settings { Playlists = lists }))!;
-        var saved = settings.Playlists.Items.Single();
-        Check(saved.Name == "Focus" && saved.Tracks.Select(t => t.Title).SequenceEqual(["First", "Second"]),
-            "Named playlist or song order was lost on restart");
-        Console.WriteLine("Guest search parsing, playlist persistence, order and duplicate checks passed.");
+        Check(results.Items.Single() is { Title: "First song", Artist: "First artist", Duration: "4:08" }, "Search result parsing");
+
+        var suggestions = GuestCatalog.ParseSuggestions("""
+            {"contents":[{"searchSuggestionsSectionRenderer":{"contents":[
+            {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"first"},{"text":" song"}]}}},
+            {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"first artist"}]}}}]}}]}
+            """u8.ToArray());
+        Check(suggestions.SequenceEqual(["first song", "first artist"]), "Suggestion parsing");
+        Check(GuestCatalog.ParseSuggestions("{}"u8.ToArray()).Count == 0, "Empty suggestions");
+
+        var mix = GuestCatalog.ParseRadio("""
+            {"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
+            {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{"contents":[
+            {"playlistPanelVideoRenderer":{"videoId":"abc_12-ABCD","title":{"runs":[{"text":"First song"}]},
+             "longBylineText":{"runs":[{"text":"First artist"},{"text":" • "},{"text":"Album"},{"text":" • "},{"text":"2020"}]},
+             "lengthText":{"runs":[{"text":"4:08"}]},
+             "thumbnail":{"thumbnails":[{"url":"https://lh3.googleusercontent.com/cover=w60-h60-l90-rj"}]}}},
+            {"playlistPanelVideoRenderer":{"videoId":"bad"}}]}}}}}}]}}}}}
+            """u8.ToArray());
+        Check(mix.Single() is { Id: "abc_12-ABCD", Title: "First song", Artist: "First artist", Duration: "4:08" },
+            "Mix parsing");
+        Check(Pictures.Large(new Uri("https://lh3.googleusercontent.com/cover=w60-h60-l90-rj"))!.AbsoluteUri.EndsWith("=w544-h544-l90-rj") &&
+              Pictures.Allowed(Pictures.Cover("abc_12-ABCD")) && !Pictures.Allowed(new Uri("https://example.org/a.png")) &&
+              !Pictures.Allowed(new Uri("http://i.ytimg.com/a.jpg")), "Picture address rules");
+        Console.WriteLine("Search, suggestion and mix parsing passed.");
     }
 
-    private static async Task CheckLiveSearch()
+    private static void CheckDownloads()
     {
-        foreach (var videos in new[] { false, true })
+        var folder = Directory.CreateTempSubdirectory("MelodySongs-").FullName;
+        try
         {
-            var page = await GuestCatalog.SearchPageAsync("Coldplay", videos, null, CancellationToken.None);
-            Check(page.Items.Count > 0 && page.Items.Any(t => t.Artist.Contains("Coldplay", StringComparison.OrdinalIgnoreCase)),
-                "Missing guest results for the requested artist");
-            Console.WriteLine($"Guest {(videos ? "videos" : "songs")}: {page.Items.Count} results");
-            if (page.Next == null) continue;
-            var more = await GuestCatalog.SearchPageAsync("Coldplay", videos, page.Next, CancellationToken.None);
-            Check(more.Items.Any(t => !page.Items.Any(first => first.Id == t.Id)), "No new results on the second page");
-            Console.WriteLine($"Next page: {more.Items.Count} results");
+            File.WriteAllText(Path.Combine(folder, "First artist - First song [abc_12-ABCD].m4a"), "");
+            File.WriteAllText(Path.Combine(folder, "Old recording.mp3"), "");
+            File.WriteAllText(Path.Combine(folder, "notes.txt"), "");
+            var songs = AudioEngine.ListDownloads(folder);
+            Check(songs.Count == 2, "Download folder listing");
+            Check(songs.Single(song => song.Id != null) is { Id: "abc_12-ABCD", Title: "First song", Artist: "First artist" },
+                "Saved song name was not understood");
+            var plain = songs.Single(song => song.Id == null);
+            Check(plain.Title == "Old recording" && Player.IsFile(Library.ToTrack(plain)), "Plain audio file");
+            Check(AudioEngine.FindDownloaded(folder, "abc_12-ABCD") != null && AudioEngine.FindDownloaded(folder, "abcdefghijk") == null,
+                "Saved song lookup");
+            Check(AudioEngine.ListDownloads(Path.Combine(folder, "missing")).Count == 0, "Missing folder");
+            Check(Settings.ValidFolder(folder) && !Settings.ValidFolder("Music") && !Settings.ValidFolder(null), "Folder rules");
+
+            // A song file whose header has an edit list, plus the same four letters inside the audio data.
+            static byte[] Box(string kind, params byte[][] parts)
+            {
+                var body = parts.SelectMany(part => part).ToArray();
+                var box = new byte[8 + body.Length];
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(box, (uint)box.Length);
+                System.Text.Encoding.ASCII.GetBytes(kind, box.AsSpan(4));
+                body.CopyTo(box, 8);
+                return box;
+            }
+            byte[][] parts =
+            [
+                Box("ftyp", "dash"u8.ToArray()),
+                Box("moov", Box("mvhd", new byte[4]),
+                    Box("trak", Box("tkhd", new byte[4]), Box("edts", Box("elst", new byte[8])), Box("mdia", new byte[4]))),
+                Box("moof", new byte[4]), Box("mdat", Box("edts", new byte[4]))
+            ];
+            var song = Path.Combine(folder, "edit list.m4a");
+            var before = parts.SelectMany(part => part).ToArray();
+            File.WriteAllBytes(song, before);
+            AudioEngine.MakePlayable(song);
+            var after = File.ReadAllBytes(song);
+            string header = System.Text.Encoding.ASCII.GetString(after, 0, parts[0].Length + parts[1].Length);
+            string audio = System.Text.Encoding.ASCII.GetString(after, after.Length - parts[3].Length, parts[3].Length);
+            Check(after.Length == before.Length && !header.Contains("edts") && header.Contains("free") && audio.Contains("edts"),
+                "The edit list was not hidden, or the audio data was changed");
         }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+        Console.WriteLine("Download folder checks passed.");
     }
 
-    private static void CheckPlaybackAndClock(DateTimeOffset now)
+    private static void CheckQueue()
+    {
+        // Files that do not exist fail at once, so the queue rules can be checked without playing anything.
+        Track Missing(string name) => new(Path.Combine(Path.GetTempPath(), $"melody-missing-{name}.m4a"), name, "", "", null);
+        var tracks = new[] { Missing("a"), Missing("b"), Missing("c"), Missing("d") };
+        using var player = new Player();
+        var messages = new List<string>();
+        player.Failed += messages.Add;
+        player.Play(tracks, 0, "Check");
+        Check(messages.Count == 3 && player.Index == 2 && !player.Playing && !player.Loading,
+            "Playback should stop after three songs in a row fail");
+        Check(player.Source == "Check" && player.Current == tracks[2], "Queue position");
+
+        var extra = Missing("e");
+        Check(player.PlayNext(extra) && player.Queue[3] == extra && player.Queue.Count == 5, "Play next");
+        player.Shuffle = true;
+        Check(player.NextIndex() == 3, "A song queued to play next must come first even with shuffle on");
+        player.Shuffle = false;
+        Check(!player.PlayNext(tracks[2]), "The current song cannot be queued after itself");
+        Check(player.PlayNext(tracks[0]) && player.Queue[2] == tracks[0] && player.Index == 1 && player.Current == tracks[2],
+            "Moving an earlier song to play next");
+        player.RemoveAt(0);
+        Check(player.Index == 0 && player.Current == tracks[2], "Removing an earlier song");
+        player.RemoveAt(player.Index);
+        Check(player.Queue.Count == 4, "The current song must stay in the queue");
+        player.Extend([extra, Missing("f")]);
+        Check(player.Queue.Count == 5, "Extending the queue added a duplicate");
+
+        using var single = new Player { Shuffle = true, Repeat = RepeatMode.All };
+        single.Play([Missing("solo")], 0, "Check");
+        Check(single.NextIndex() == 0, "One song with shuffle and repeat should play again");
+        single.Repeat = RepeatMode.Off;
+        Check(single.NextIndex() == -1, "Shuffle without repeat should stop after every song has played");
+        Console.WriteLine("Queue rules passed.");
+    }
+
+    private static void CheckCountdown(DateTimeOffset now)
     {
         var countdown = new Countdown();
         countdown.Start(TimeSpan.FromSeconds(10), now);
         countdown.Pause(now.AddSeconds(4));
         Check(countdown.Remaining(now.AddHours(1)) == TimeSpan.FromSeconds(6), "Paused timer kept ticking");
         countdown.Reset(now.AddHours(1));
-        Check(countdown.IsPaused && countdown.Remaining(now.AddHours(1)) == TimeSpan.FromSeconds(10),
-            "Reset did not restore paused duration");
+        Check(countdown.IsPaused && countdown.Remaining(now.AddHours(1)) == TimeSpan.FromSeconds(10), "Reset");
         countdown.Resume(now.AddHours(1));
-        Check(!countdown.TryComplete(now.AddHours(1).AddSeconds(9)), "Early countdown alarm");
-        Check(countdown.TryComplete(now.AddHours(2)) && !countdown.TryComplete(now.AddHours(2)), "Wake alarm was missed or repeated");
+        Check(!countdown.TryComplete(now.AddHours(1).AddSeconds(9)), "Early alarm");
+        Check(countdown.TryComplete(now.AddHours(2)) && !countdown.TryComplete(now.AddHours(2)), "Alarm missed or repeated");
         countdown.Start(TimeSpan.FromSeconds(2), now);
         countdown.Cancel();
-        Check(!countdown.TryComplete(now.AddMinutes(1)), "Cancelled countdown rang");
-        Check(MainWindow.FollowingTrack(0, 3, RepeatMode.Track) == 0, "Repeat one advanced");
-        Check(MainWindow.FollowingTrack(2, 3, RepeatMode.List) == 0, "Queue did not wrap");
-        Check(MainWindow.FollowingTrack(2, 3, RepeatMode.None) == null, "Queue wrapped with repeat off");
-        Check(MainWindow.FollowingTrack(0, 3, RepeatMode.List) == 1, "Repeat queue blocked advancement");
-        Check(OfflineMusic.Allowed(new Uri("https://example.org/demo.mp3")) &&
-            !OfflineMusic.Allowed(new Uri("https://music.youtube.com/demo.mp3")) &&
-            !OfflineMusic.Allowed(new Uri("https://example.org/file.exe")) &&
-            !OfflineMusic.Allowed(new Uri("http://example.org/file.wav")), "Direct audio download rules");
-        Check(OfflineMusic.MatchesAudio("RIFF1234WAVE"u8, ".wav") &&
-            !OfflineMusic.MatchesAudio("<html>Not audio"u8, ".mp3"), "File type mismatch");
-        Console.WriteLine("Independent countdown, repeat modes and offline file rules passed.");
+        Check(!countdown.TryComplete(now.AddMinutes(1)), "Cancelled timer rang");
+        Console.WriteLine("Countdown passed.");
     }
 
-    private static void CheckDashboard(DateTimeOffset now)
+    private static void CheckScores()
     {
-        var previous = JsonSerializer.Deserialize<Routine>(
-            """{"Name":"Chill","Link":"https://music.youtube.com/playlist?list=example","Scene":"Buddy","Light":true}""");
-        Check(previous is { Valid: true, Apps: null, Notifications: false }, "Demo routines no longer load");
-        var routine = new Routine("Focus", "", "Vinyl", false, null, [@"C:\Music\Player.exe"], true);
-        Check(routine.Valid, "Routine without playlist rejected");
-        Check(!(routine with { Apps = [@"\\server\share\app.exe"] }).Valid, "Remote app allowed");
-        Check(!(routine with { Apps = [@"C:\Music\open.cmd"] }).Valid, "Script accepted as app");
-
-        var reminder = new Reminder { Message = "Water", IntervalMinutes = 35 };
-        reminder.Reschedule(now, 5);
-        Check(reminder.NextUtc == now.AddMinutes(5), "Wrong snooze deadline");
-        reminder.Reschedule(now.AddMinutes(5));
-        Check(reminder.NextUtc == now.AddMinutes(40), "Snooze overwrote interval");
-        var state = new Settings { Routines = [routine], WidgetOpacity = .65, Reminders = new() { Items = [reminder] } };
-        var loaded = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(state))!;
-        Check(loaded.Reminders.Items.Single().NextUtc == reminder.NextUtc &&
-            loaded.Routines.Single().Apps!.Single() == routine.Apps![0] && loaded.WidgetOpacity == .65,
-            "Dashboard preferences did not survive restart");
-
-        var match = ScoreFeed.Parse("Cricket", """
-            {"scores":[{"events":[{"id":"1","date":"2025-01-01T00:00:00Z",
+        var match = ScoreFeed.ParseMatches("Cricket", """
+            {"scores":[{"leagues":[{"id":"8048","name":"Test League"}],"events":[{"id":"1","date":"2025-01-01T00:00:00Z",
             "status":{"type":{"state":"in","shortDetail":"Live"}},
-            "competitions":[{"competitors":[{"team":{"id":"2","displayName":"Red"},"score":"139/3 (17.5)"},
-            {"team":{"id":"3","displayName":"Blue"},"score":"155/6"}]}]}]}]}
+            "competitions":[{"competitors":[
+            {"team":{"id":"2","displayName":"Red","abbreviation":"RED","logo":"https://a.espncdn.com/i/teamlogos/cricket/500/2.png"},"score":"139/3 (17.5)"},
+            {"team":{"id":"3","displayName":"Blue","abbreviation":"BLU"},"score":"155/6"}]}]}]}]}
             """u8.ToArray()).Single();
-        Check(match.Card.Contains("139/3") && match.Card.Contains("155/6") && match.Card.Contains("Live"),
-            "Cricket card lost wickets or state");
-        Check(match.Matches(new() { ["3"] = "Blue" }) && !match.Matches(new() { ["9"] = "Other" }),
-            "Team filter did not match the away side");
-        Console.WriteLine("Routine migration, app selection, reminder snooze, persistence and score cards passed.");
+        Check(match is { Sport: "Cricket", Live: true } && match.Home.Score.Contains("139/3") && match.Away.Score.Contains("155/6"),
+            "Cricket score lost runs, wickets or state");
+        Check(match.Involves(new("team", "Cricket", "3", "Blue", null, null)) &&
+              !match.Involves(new("team", "Cricket", "9", "Other", null, null)) &&
+              !match.Involves(new("team", "Soccer", "3", "Blue", null, null)), "Followed team matching");
+        var card = match.ToCard();
+        Check(card.Live && card.HomeScore.Contains("139/3") && card.HomeLogo != null && card.AwayLogo == null, "Widget score card");
+        Check(ScoreFeed.ParseMatches("Soccer", "not json"u8.ToArray()).Count == 0, "Bad score data must be ignored");
+        Check(ScoreBoard.Valid(new("league", "Soccer", "eng.1", "Premier League", null, null)) &&
+              !ScoreBoard.Valid(new("player", "Soccer", "1", "Someone", null, null)) && !ScoreBoard.Valid(null), "Follow rules");
+        Check(ScoreCatalog.SoccerLeagues.Length >= 20 && ScoreCatalog.CricketLeagues.Length >= 10, "Built-in competitions");
+        Console.WriteLine("Score parsing and follow rules passed.");
     }
 
-    private static void CheckWallpaper()
+    private static void CheckShapes()
     {
-        var original = Path.GetTempFileName();
-        var picture = Path.GetTempFileName();
-        try
+        foreach (var (width, height, radius) in new[] { (200d, 80d, 22d), (36d, 36d, 30d), (4d, 2d, 18d), (100d, 50d, 0d) })
         {
-            var state = new Settings();
-            var current = original;
-            WallpaperChange? saved = null;
-            Wallpaper Make() => new(state, () => current, path => current = path, () => saved = state.PendingRestore);
-            Make().Apply(picture);
-            Check(current == picture && saved?.Before == original, "Previous wallpaper not saved");
-            Make().Restore();
-            Check(current == original && saved == null, "Recovery after restart");
-            Make().Apply(picture);
-            current = "changed by user";
-            Make().Restore();
-            Check(current == "changed by user" && saved == null, "Overwrote user's wallpaper");
+            var bounds = SmoothBorder.Shape(new Rect(0, 0, width, height), radius).Bounds;
+            Check(Math.Abs(bounds.Width - width) < .01 && Math.Abs(bounds.Height - height) < .01, "Smooth corner outline left its box");
         }
-        finally
+    }
+
+    private static async Task CheckLiveCatalog()
+    {
+        foreach (var videos in new[] { false, true })
         {
-            File.Delete(original);
-            File.Delete(picture);
+            var page = await GuestCatalog.SearchPageAsync("Coldplay", videos, null, CancellationToken.None);
+            Check(page.Items.Any(t => t.Artist.Contains("Coldplay", StringComparison.OrdinalIgnoreCase)), "No live search results");
+            Console.WriteLine($"Live {(videos ? "videos" : "songs")}: {page.Items.Count} results");
+            if (page.Next == null) continue;
+            var more = await GuestCatalog.SearchPageAsync("Coldplay", videos, page.Next, CancellationToken.None);
+            Check(more.Items.Any(t => !page.Items.Any(first => first.Id == t.Id)), "No new results on the second page");
         }
+        var suggestions = await GuestCatalog.SuggestAsync("coldp", CancellationToken.None);
+        Check(suggestions.Count > 0, "No live suggestions");
+        var seed = (await GuestCatalog.SearchAsync("Coldplay Yellow", CancellationToken.None))[0];
+        var mix = await GuestCatalog.RadioAsync(seed.Id, CancellationToken.None);
+        Check(mix.Count > 10 && mix.All(t => t.Title.Length > 0), "No live mix");
+        Console.WriteLine($"Live suggestions: {suggestions.Count}; mix for “{seed.Title}”: {mix.Count} songs");
+    }
+
+    private static async Task CheckLiveScores()
+    {
+        var following = new ScoreFollow[]
+        {
+            new("league", "Soccer", "eng.1", "Premier League", null, "eng.1"),
+            new("league", "Cricket", "8044", "Big Bash League", null, "8044")
+        };
+        var update = await new ScoreLoader().LoadAsync(following, CancellationToken.None);
+        Check(!update.Failed && update.Matches.Count > 0, "No live scores received");
+        var catalog = new ScoreCatalog();
+        Check(await catalog.LoadAsync(CancellationToken.None), "Team list did not load");
+        var found = catalog.Search("Arsenal", null, 5);
+        Check(found.Any(entry => entry.Follow.Name.Contains("Arsenal") && entry.Follow.Logo != null), "Team search or logo");
+        Console.WriteLine($"Live scores: {update.Matches.Count} matches; team search found {found[0].Follow.Name}");
+    }
+
+    private static async Task CheckLiveAudio()
+    {
+        var song = (await GuestCatalog.SearchAsync("Coldplay Yellow", CancellationToken.None))[0];
+        await AudioEngine.EnsureAsync(null, CancellationToken.None);
+        using var player = new Player { Volume = 0 };
+        string? problem = null;
+        player.Failed += message => problem = message;
+        player.Play([song], 0, "Check");
+        await Plays(player, () => problem);
+        Check(player.Duration > TimeSpan.FromSeconds(30), $"Unexpected length {player.Duration}");
+        player.Seek(player.Duration - TimeSpan.FromSeconds(90));
+        await Task.Delay(1500);
+        Check(player.Position > player.Duration - TimeSpan.FromSeconds(91), "Seeking failed");
+        player.Toggle();
+        await Task.Delay(600);
+        Check(!player.Playing, "Pause failed");
+        Console.WriteLine($"Live audio: “{song.Title}” played, seeked to {player.Position:m\\:ss} of {player.Duration:m\\:ss} and paused.");
+
+        // Different songs come in slightly different files, so a handful from the mix are played as well.
+        var mix = (await GuestCatalog.RadioAsync(song.Id, CancellationToken.None)).Where(t => t.Id != song.Id).Take(6).ToArray();
+        player.Play(mix, 0, "Mix");
+        for (int i = 0; i < mix.Length; i++)
+        {
+            Check(player.Current == mix[i], $"Queue did not move on to song {i + 1}");
+            await Plays(player, () => problem);
+            Console.WriteLine($"  played “{mix[i].Title}” ({player.Duration:m\\:ss})");
+            if (i + 1 < mix.Length) player.Next();
+        }
+        Console.WriteLine($"Live audio: {mix.Length} songs from the mix all played.");
+    }
+
+    private static async Task Plays(Player player, Func<string?> problem)
+    {
+        for (int i = 0; i < 600 && problem() == null && (player.Loading || player.Position < TimeSpan.FromSeconds(1.5)); i++)
+            await Task.Delay(100);
+        Check(problem() == null, $"Playback failed: {problem()}");
+        Check(player.Playing && player.Position >= TimeSpan.FromSeconds(1.5) && player.Position < player.Duration,
+            $"“{player.Current?.Title}” did not play (position {player.Position}, length {player.Duration})");
     }
 }

@@ -1,0 +1,45 @@
+<Window x:Class="Melody.ScoreAlert"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Melody"
+        Title="Match started" Width="340" Height="150" WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False" ShowInTaskbar="False"
+        FontFamily="{DynamicResource Text}" FontSize="13" UseLayoutRounding="True" Foreground="{DynamicResource Ink}">
+    <local:SmoothBorder Radius="22" Background="{DynamicResource Surface}" Stroke="{DynamicResource Line}"
+                        StrokeThickness="1" Padding="18,10,10,14">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition/>
+            </Grid.RowDefinitions>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Glyph}" Width="30" Height="30" FontSize="10"
+                        Content="&#xE711;" Click="CloseClick" ToolTip="Close"
+                        AutomationProperties.AutomationId="ScoreAlertClose" AutomationProperties.Name="Close"/>
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                <TextBlock Text="Match started" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"
+                           Margin="7,0,0,0"/>
+                <TextBlock x:Name="League" Style="{DynamicResource Detail}" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" Margin="10,0,8,0"/>
+            </DockPanel>
+            <Grid Grid.Row="1" Margin="0,4,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <local:ScoreLogo x:Name="HomeLogo" Width="40" Height="40" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="HomeName" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"
+                               MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="v" Foreground="{DynamicResource Muted}" Margin="10,0"/>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <local:ScoreLogo x:Name="AwayLogo" Width="40" Height="40" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="AwayName" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"
+                               MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </local:SmoothBorder>
+</Window>

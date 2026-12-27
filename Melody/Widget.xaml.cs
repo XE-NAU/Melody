@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using Track = Melody.GuestCatalog.Track;
 
 namespace Melody;
 
@@ -12,6 +14,7 @@ public partial class Widget : Window
     private readonly Settings settings;
     private readonly MainWindow home;
     private readonly Action save;
+    private string? shownId;
 
     internal Widget(MainWindow home, Settings settings, Action save)
     {
@@ -20,11 +23,47 @@ public partial class Widget : Window
         this.save = save;
         InitializeComponent();
         UpdatePin();
-        GlassBrush.Opacity = settings.WidgetOpacity;
+        ScoreView.Show(null);
         SizeChanged += (_, _) =>
         {
             if (IsLoaded && double.IsFinite(Left) && double.IsFinite(Top)) FitWindow();
         };
+    }
+
+    internal void ApplyAppearance()
+    {
+        GlassBrush.Color = ((SolidColorBrush)Application.Current.Resources["Rail"]).Color;
+        GlassBrush.Opacity = settings.WidgetOpacity;
+        bool cover = settings.Scene == "Cover";
+        CoverHost.Visibility = cover ? Visibility.Visible : Visibility.Collapsed;
+        Art.Visibility = cover ? Visibility.Collapsed : Visibility.Visible;
+        if (!cover) Art.SetScene(settings.Scene, settings.Clip);
+    }
+
+    internal void ShowTrack(Track? track, bool playing, string? status)
+    {
+        TitleLine.Text = track?.Title ?? "Nothing playing";
+        ArtistLine.Text = status ?? track?.Artist ?? "Open Melody to pick a song";
+        Play.Content = playing ? "\uE769" : "\uE768";
+        Art.SetPlaying(playing);
+        if (track?.Id == shownId) return;
+        shownId = track?.Id;
+        Pictures.SetUrl(CoverArt, track?.Thumbnail);
+    }
+
+    internal void ShowClock(string time, string? countdown, bool paused)
+    {
+        Time.Content = time;
+        CountdownText.Text = countdown ?? "Set a timer";
+        CountdownToggle.Content = paused ? "Resume" : "Pause";
+        CountdownToggle.Visibility = countdown == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void SetMessage(string text)
+    {
+        Message.Text = text;
+        Message.ToolTip = text;
+        Message.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void PositionWidget(object sender, RoutedEventArgs e)
@@ -96,32 +135,7 @@ public partial class Widget : Window
 
     private void ScoreClick(object sender, RoutedEventArgs e)
     {
-        if (settings.Scores.Enabled) home.Sports.NextCard();
+        if (settings.Scores.Enabled && settings.Scores.Following.Count > 0) home.Sports.NextCard();
         else home.OpenApp("SportsPanel");
-    }
-
-    internal void SetMessage(string text)
-    {
-        Message.Text = text;
-        Message.ToolTip = text;
-        Message.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    internal void SetRoutines(Action<Routine> start)
-    {
-        Shortcuts.Children.Clear();
-        foreach (var routine in settings.Routines)
-        {
-            var shortcut = new Button
-            {
-                Content = new TextBlock { Text = routine.Name, TextTrimming = TextTrimming.CharacterEllipsis },
-                MaxWidth = 150, ToolTip = routine.Name, Margin = new Thickness(0, 0, 6, 0)
-            };
-            shortcut.Click += (_, _) => start(routine);
-            Shortcuts.Children.Add(shortcut);
-        }
-        var edit = new Button { Content = settings.Routines.Count == 0 ? "+ Create routine" : "+", ToolTip = "Manage routines" };
-        edit.Click += (_, _) => home.OpenApp("RoutinePanel");
-        Shortcuts.Children.Add(edit);
     }
 }

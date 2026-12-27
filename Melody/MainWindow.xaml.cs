@@ -1,13 +1,21 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using Playlist = Melody.PlaylistCollection.Playlist;
+using Track = Melody.GuestCatalog.Track;
 
 namespace Melody;
 
@@ -15,84 +23,90 @@ public partial class MainWindow : Window
 {
     private readonly Settings settings;
     private readonly Widget widget;
-    private readonly List<string> selectedApps = [];
-    private readonly Wallpaper wallpaper;
-    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
-    private Routine? active;
-    private string? picturePath;
-    private bool closing;
+    private readonly Player player = new();
+    private readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private readonly Dictionary<string, Task<IReadOnlyList<Track>?>> mixes = [];
+    private Track? pickerTrack;
+    private string page = "";
+    private string queueShown = "";
+    private string? shownId;
+    private double lastVolume = .8;
+    private int saveTicks;
+    private bool radio, seeking, updating, closing, dirty, applying, sceneChosen;
+
     internal bool Quitting => closing;
 
     internal MainWindow(Settings settings)
     {
         this.settings = settings;
-        wallpaper = new(settings, Desktop.Current, Desktop.Set, settings.Save);
         InitializeComponent();
+        Library.Use(() => settings.DownloadFolder ?? AudioEngine.DefaultFolder);
         widget = new Widget(this, settings, Save);
-        StateChanged += (_, _) =>
-        {
-            if (WindowState == WindowState.Minimized && onlinePlayer != null) _ = OnlineCommand("pause");
-        };
-        widget.Play.Click += (_, e) => TransportClick(Play, e);
-        widget.Previous.Click += (_, e) => TransportClick(Previous, e);
-        widget.Next.Click += (_, e) => TransportClick(Next, e);
+
+        player.FindFile = track => Library.Playable(track.Id);
+        player.Repeat = settings.Repeat;
+        player.Shuffle = settings.Shuffle;
+        player.Changed += RenderPlayer;
+        player.Started += TrackStarted;
+        player.Failed += ShowNotice;
+        Library.Changed += LibraryChanged;
+        Library.Failed += ShowNotice;
+
+        Catalog.PlayRequested += PlayMix;
+        Catalog.QueueRequested += PlayNext;
+        Catalog.PlaylistRequested += OpenPicker;
+        Downloads.PlayRequested += index => PlayList(Downloads.Tracks, index, "Downloads");
+        Downloads.QueueRequested += PlayNext;
+        Downloads.PlaylistRequested += OpenPicker;
+        Lists.PlayRequested += PlayList;
+        Lists.Changed += ShowPlaylistLinks;
+        Lists.Initialize(settings.Playlists, Save);
+        Upcoming.PlayRequested += player.PlayAt;
+        Upcoming.RemoveRequested += player.RemoveAt;
+        Related.PlayRequested += index => PlayMix(Related.Tracks[index]);
+        Related.QueueRequested += PlayNext;
+        Related.PlaylistRequested += OpenPicker;
+
+        widget.Play.Click += PlayClick;
+        widget.Previous.Click += PreviousClick;
+        widget.Next.Click += NextClick;
         widget.Loop.Click += LoopClick;
         widget.CountdownToggle.Click += (_, _) => ClockTools.ToggleTimer();
+        widget.Art.Failed += message =>
+        {
+            settings.Scene = "Cover";
+            ApplyAppearance();
+            ShowNotice(message);
+        };
         ClockTools.Changed += (time, countdown) =>
-        {
-            ClockLabel.Text = time;
-            widget.Time.Content = time;
-            widget.CountdownLabel.Content = ClockTools.CanToggle ? countdown : "Set timer";
-            widget.CountdownToggle.Content = ClockTools.IsPaused ? "Resume" : "Pause";
-            widget.CountdownToggle.Visibility = ClockTools.CanToggle ? Visibility.Visible : Visibility.Collapsed;
-        };
-        widget.End.Click += EndClick;
-        Shelf.Failed += ShowNotice;
-        Shelf.PlayRequested += (link, activate) =>
-        {
-            int index = settings.Shelf.Queue.FindIndex(item => item.Link == link);
-            PlaySelection(settings.Shelf.Queue, index, fromShelf: true);
-        };
-        Shelf.Initialize(settings.Shelf, Save);
-        Shelf.ListChanged += RefreshQueue;
-        Lists.Failed += ShowNotice;
-        Lists.Initialize(settings.Playlists, Save);
-        Catalog.PlayRequested += (tracks, position) => PlaySelection(tracks, position);
-        Catalog.PlaylistRequested += AddToPlaylist;
-        Lists.PlayRequested += (tracks, position) => PlaySelection(tracks, position);
-        Catalog.QueueRequested += Enqueue;
-        Lists.QueueRequested += Enqueue;
-        Sports.CardChanged += text => widget.ScoreLine.Text = text;
-        Reminders.CardChanged += text => widget.ReminderLine.Text = text;
+            widget.ShowClock(time, ClockTools.CanToggle ? countdown : null, ClockTools.IsPaused);
+        Sports.CardChanged += widget.ScoreView.Show;
+
+        VolumeSlider.Value = settings.Volume;
+        // The slider starts at zero, so a saved volume of zero raises no change and has to be applied here.
+        ApplyVolume();
         Glass.Value = settings.WidgetOpacity;
         Glass.ValueChanged += (_, e) =>
         {
             settings.WidgetOpacity = e.NewValue;
-            widget.GlassBrush.Opacity = e.NewValue;
-            Save();
+            widget.ApplyAppearance();
+            dirty = true;
         };
-        Art.Failed += ClipFailed;
-        widget.Art.Failed += ClipFailed;
-        void ClipFailed(string message)
-        {
-            if (active is null) settings.Scene = "Vinyl";
-            else active = active with { Scene = "Vinyl" };
-            ShowNotice(message);
-        }
-        RoutineScene.ItemsSource = new[] { "Vinyl", "Buddy", "Clip" };
-        RoutineTone.ItemsSource = new[] { "Soft charcoal", "Warm stone" };
-        RoutineScene.SelectedItem = settings.Scene;
-        RoutineTone.SelectedIndex = settings.Light ? 1 : 0;
-        SetPicture(null);
-        ShowRoutines();
+        SavePlayed.IsChecked = settings.SaveWhenPlayed;
+        var version = Assembly.GetExecutingAssembly().GetName().Version;
+        VersionLabel.Text = $"Melody {version?.Major}.{version?.Minor}";
+        progress.Tick += Tick;
+        noticeTimer.Tick += (_, _) => ShowNotice("");
+        SourceInitialized += (_, _) => TintTitleBar();
+
+        ShowPlaylistLinks();
+        ShowLibrary();
         ApplyAppearance();
-        InitializePlayback();
-        RenderPlayback();
-        UpdateTimer();
-        clock.Tick += Tick;
+        RenderPlayer();
     }
 
-    internal async void Start(bool widgetOnly)
+    internal void Start(bool widgetOnly)
     {
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 30);
         if (!widgetOnly) OpenApp();
@@ -100,33 +114,583 @@ public partial class MainWindow : Window
         ReadStartup();
         ClockTools.StartClock();
         Sports.Initialize(settings.Scores, Save);
-        Reminders.Initialize(settings.Reminders, Save);
-        if (settings.PendingRestore != null) EndRoutine();
-        clock.Start();
-        await RefreshMedia();
+        progress.Start();
+        PrepareEngine();
     }
 
-    internal void OpenApp(string? page = null)
+    // Fetches the audio engine in the background on first run so the first song starts sooner.
+    private static async void PrepareEngine()
+    {
+        try
+        {
+            await AudioEngine.EnsureAsync(null, CancellationToken.None);
+        }
+        catch (Exception error) when (error is AudioException or OperationCanceledException)
+        {
+        }
+    }
+
+    internal void OpenApp(string? target = null)
     {
         if (closing) return;
-        if (page != null || string.IsNullOrEmpty(PageTitle.Text)) SelectPanel(page ?? "MusicPanel");
+        if (target != null || page.Length == 0) SelectPanel(target ?? "SearchPanel");
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        if (MusicPanel.IsVisible) Catalog.FocusSearch();
+    }
+
+    private void PageChecked(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is RadioButton { CommandParameter: string target } && target != page) SelectPanel(target);
+    }
+
+    private void SelectPanel(string target)
+    {
+        page = target;
+        ShowNowPlaying(false);
+        foreach (RadioButton button in Navigation.Children)
+        {
+            bool selected = (string)button.CommandParameter == target;
+            button.IsChecked = selected;
+            if (selected) PageTitle.Text = (string)button.Content;
+        }
+        foreach (FrameworkElement panel in Panels.Children)
+            panel.Visibility = (string)panel.Tag == target ? Visibility.Visible : Visibility.Collapsed;
+        Drawer.ScrollToHome();
+        if (target == "SearchPanel") Catalog.FocusSearch();
+        if (target == "LibraryPanel") Library.Refresh();
+    }
+
+    private void WindowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && NowPlaying.IsVisible) ShowNowPlaying(false);
+        else if (e.Key is Key.F or Key.K && Keyboard.Modifiers == ModifierKeys.Control) SelectPanel("SearchPanel");
+        else if (e.Key == Key.Space && player.Current != null &&
+                 Keyboard.FocusedElement is not (TextBoxBase or ButtonBase)) player.Toggle();
+        else return;
+        e.Handled = true;
+    }
+
+    private void PlayMix(Track track)
+    {
+        if (Player.IsFile(track))
+        {
+            PlayList([track], 0, "Downloads");
+            return;
+        }
+        radio = true;
+        player.Play([track], 0, $"{track.Title} mix");
+        ShowNowPlaying(true);
+        ExtendMix(track);
+    }
+
+    private void PlayList(IReadOnlyList<Track> tracks, int index, string source)
+    {
+        if (tracks.Count == 0) return;
+        radio = false;
+        player.Play(tracks, index, source);
+        ShowNowPlaying(true);
+    }
+
+    private void PlayNext(Track track)
+    {
+        if (player.Current == null) PlayMix(track);
+        else ShowNotice(player.PlayNext(track) ? $"“{track.Title}” plays next." : "That song is playing now.");
+    }
+
+    private async void ExtendMix(Track seed)
+    {
+        var mix = await LoadMix(seed.Id);
+        if (mix != null && radio && player.Queue.Any(track => track.Id == seed.Id)) player.Extend(mix);
+    }
+
+    // One request per song, shared by the queue and the Related tab. Each request returns a different mix.
+    private Task<IReadOnlyList<Track>?> LoadMix(string id)
+    {
+        if (id.Length != 11) return Task.FromResult<IReadOnlyList<Track>?>(null);
+        if (mixes.TryGetValue(id, out var known)) return known;
+        if (mixes.Count > 40) mixes.Clear();
+        return mixes[id] = Fetch();
+
+        async Task<IReadOnlyList<Track>?> Fetch()
+        {
+            try
+            {
+                return await GuestCatalog.RadioAsync(id, CancellationToken.None);
+            }
+            catch (Exception error) when (error is AudioException or HttpRequestException or OperationCanceledException
+                or JsonException or IOException)
+            {
+                mixes.Remove(id);
+                return null;
+            }
+        }
+    }
+
+    private void TrackStarted(Track track)
+    {
+        if (settings.SaveWhenPlayed) Library.Save(track, quiet: true);
+        Task.Run(() => AudioEngine.TrimCache());
+        if (radio && player.Index >= player.Queue.Count - 2) ExtendMix(track);
+        if (RelatedTab.IsChecked == true) ShowRelated();
+    }
+
+    private void RenderPlayer()
+    {
+        var track = player.Current;
+        TitleLine.Text = track?.Title ?? "Nothing playing";
+        ArtistLine.Text = track == null ? "Search for a song to begin"
+            : player.Status.Length > 0 ? player.Status : player.Loading ? "Loading…" : track.Artist;
+        BigTitle.Text = track?.Title ?? "";
+        BigArtist.Text = track?.Artist ?? "";
+        Play.Content = player.Playing ? "\uE769" : "\uE768";
+        AutomationProperties.SetName(Play, player.Playing ? "Pause" : "Play");
+        Previous.IsEnabled = Next.IsEnabled = track != null;
+
+        if (track?.Id != shownId)
+        {
+            shownId = track?.Id;
+            Pictures.SetUrl(Thumb, track?.Thumbnail);
+            Pictures.SetUrl(Cover, Pictures.Large(track?.Thumbnail));
+            Catalog.SetCurrent(shownId);
+            Downloads.SetCurrent(shownId);
+            Lists.SetCurrent(shownId);
+            Related.SetCurrent(shownId);
+        }
+        string order = string.Join(',', player.Queue.Select(item => item.Id));
+        if (order != queueShown)
+        {
+            queueShown = order;
+            Upcoming.Show(player.Queue);
+        }
+        Upcoming.SetCurrent(track?.Id);
+        if (RelatedTab.IsChecked != true) SourceLabel.Text = player.Source;
+        SaveQueue.IsEnabled = player.Queue.Any(item => item.Id.Length == 11);
+        RenderSave();
+        RenderModes();
+        widget.ShowTrack(track, player.Playing, player.Loading ? "Loading…" : null);
+    }
+
+    private void RenderSave()
+    {
+        var track = player.Current;
+        bool online = track is { Id.Length: 11 };
+        double? running = online ? Library.Progress(track!.Id) : null;
+        bool saved = online && Library.PathOf(track!.Id) != null;
+        SaveCurrent.IsEnabled = online && !saved && running == null;
+        SaveCurrent.Content = saved ? "\uE73E" : "\uE896";
+        SaveState.Text = running is { } value ? $"{value:P0}" : saved ? "Saved" : "";
+        AddCurrent.IsEnabled = online;
+    }
+
+    private void RenderModes()
+    {
+        Loop.Content = widget.Loop.Content = player.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
+        string repeat = player.Repeat switch
+        {
+            RepeatMode.All => "Repeat all: on",
+            RepeatMode.One => "Repeat this song: on",
+            _ => "Repeat: off"
+        };
+        foreach (var button in new[] { Loop, widget.Loop })
+        {
+            button.ToolTip = repeat;
+            AutomationProperties.SetName(button, repeat);
+            button.SetResourceReference(ForegroundProperty, player.Repeat == RepeatMode.Off ? "Muted" : "Accent");
+        }
+        ShuffleButton.ToolTip = player.Shuffle ? "Shuffle: on" : "Shuffle: off";
+        AutomationProperties.SetName(ShuffleButton, (string)ShuffleButton.ToolTip);
+        ShuffleButton.SetResourceReference(ForegroundProperty, player.Shuffle ? "Accent" : "Muted");
+    }
+
+    private static string Clock(TimeSpan time) =>
+        time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : $"{time.Minutes}:{time.Seconds:00}";
+
+    private void Tick(object? sender, EventArgs e)
+    {
+        var track = player.Current;
+        var total = player.Duration;
+        bool known = track != null && !player.Loading && total > TimeSpan.Zero;
+        Seek.IsEnabled = known;
+        if (!seeking)
+        {
+            updating = true;
+            Seek.Maximum = known ? total.TotalSeconds : 1;
+            Seek.Value = known ? player.Position.TotalSeconds : 0;
+            updating = false;
+            Elapsed.Text = Clock(known ? player.Position : TimeSpan.Zero);
+        }
+        Total.Text = known ? Clock(total) : track is { Duration.Length: > 0 } ? track.Duration : "0:00";
+        if (dirty && ++saveTicks >= 5)
+        {
+            dirty = false;
+            saveTicks = 0;
+            Save();
+        }
+    }
+
+    private void SeekPressed(object sender, MouseButtonEventArgs e) => seeking = true;
+
+    private void SeekReleased(object sender, MouseEventArgs e)
+    {
+        if (!seeking) return;
+        seeking = false;
+        player.Seek(TimeSpan.FromSeconds(Seek.Value));
+    }
+
+    private void SeekChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (updating) return;
+        Elapsed.Text = Clock(TimeSpan.FromSeconds(e.NewValue));
+        if (!seeking) player.Seek(TimeSpan.FromSeconds(e.NewValue));
+    }
+
+    private void PlayClick(object sender, RoutedEventArgs e)
+    {
+        if (player.Current == null) OpenApp("SearchPanel");
+        else player.Toggle();
+    }
+
+    private void PreviousClick(object sender, RoutedEventArgs e) => player.Previous();
+    private void NextClick(object sender, RoutedEventArgs e) => player.Next();
+
+    private void LoopClick(object sender, RoutedEventArgs e)
+    {
+        settings.Repeat = player.Repeat = (RepeatMode)(((int)player.Repeat + 1) % 3);
+        RenderModes();
+        Save();
+    }
+
+    private void ShuffleClick(object sender, RoutedEventArgs e)
+    {
+        settings.Shuffle = player.Shuffle = !player.Shuffle;
+        RenderModes();
+        Save();
+    }
+
+    private void VolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        settings.Volume = e.NewValue;
+        ApplyVolume();
+        dirty = true;
+    }
+
+    private void ApplyVolume()
+    {
+        player.Volume = settings.Volume;
+        Mute.Content = settings.Volume == 0 ? "\uE74F" : "\uE767";
+        AutomationProperties.SetName(Mute, settings.Volume == 0 ? "Unmute" : "Mute");
+    }
+
+    private void MuteClick(object sender, RoutedEventArgs e)
+    {
+        if (VolumeSlider.Value > 0)
+        {
+            lastVolume = VolumeSlider.Value;
+            VolumeSlider.Value = 0;
+        }
+        else VolumeSlider.Value = lastVolume > 0 ? lastVolume : .8;
+    }
+
+    private void SaveCurrentClick(object sender, RoutedEventArgs e)
+    {
+        if (player.Current is { } track) Library.Save(track);
+    }
+
+    private void AddCurrentClick(object sender, RoutedEventArgs e)
+    {
+        if (player.Current is { } track) OpenPicker(track, AddCurrent);
+    }
+
+    private void ShowNowPlaying(bool show)
+    {
+        NowPlaying.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        Expand.Content = show ? "\uE70D" : "\uE70E";
+        Expand.ToolTip = show ? "Back to browsing" : "Now playing";
+        if (show) Dispatcher.BeginInvoke(Upcoming.BringCurrentIntoView, DispatcherPriority.Loaded);
+    }
+
+    private void ToggleNowPlayingClick(object sender, RoutedEventArgs e)
+    {
+        if (player.Current == null && !NowPlaying.IsVisible) OpenApp("SearchPanel");
+        else ShowNowPlaying(!NowPlaying.IsVisible);
+    }
+
+    private void CloseNowPlayingClick(object sender, RoutedEventArgs e) => ShowNowPlaying(false);
+
+    private void CoverAreaSizeChanged(object sender, SizeChangedEventArgs e) =>
+        CoverBox.Width = CoverBox.Height = Math.Clamp(Math.Min(e.NewSize.Width, e.NewSize.Height), 120, 580);
+
+    private void QueueTabChecked(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        bool related = RelatedTab.IsChecked == true;
+        Upcoming.Visibility = related ? Visibility.Collapsed : Visibility.Visible;
+        Related.Visibility = related ? Visibility.Visible : Visibility.Collapsed;
+        SaveQueue.Visibility = related ? Visibility.Collapsed : Visibility.Visible;
+        SourceCaption.Text = related ? "More like" : "Playing from";
+        QueueNote.Visibility = Visibility.Collapsed;
+        QueueScroll.ScrollToHome();
+        if (related) ShowRelated();
+        else SourceLabel.Text = player.Source;
+    }
+
+    private async void ShowRelated()
+    {
+        var track = player.Current;
+        SourceLabel.Text = track?.Title ?? "";
+        Related.Show([]);
+        QueueNote.Visibility = Visibility.Visible;
+        if (track is not { Id.Length: 11 })
+        {
+            QueueNote.Text = "Related songs appear for songs found through search.";
+            return;
+        }
+        QueueNote.Text = "Finding related songs…";
+        var mix = await LoadMix(track.Id);
+        if (player.Current?.Id != track.Id || RelatedTab.IsChecked != true) return;
+        var others = mix?.Where(item => item.Id != track.Id).ToArray() ?? [];
+        if (others.Length == 0)
+        {
+            QueueNote.Text = "Couldn’t load related songs. Check your connection.";
+            return;
+        }
+        QueueNote.Visibility = Visibility.Collapsed;
+        Related.Show(others);
+    }
+
+    private void SaveQueueClick(object sender, RoutedEventArgs e)
+    {
+        var songs = player.Queue.Where(track => track.Id.Length == 11).ToArray();
+        if (songs.Length == 0) return;
+        string name = player.Source.Length > 70 ? player.Source[..70] : player.Source.Length > 0 ? player.Source : "Queue";
+        var playlist = settings.Playlists.Create(name);
+        for (int copy = 2; playlist == null && copy < 100; copy++) playlist = settings.Playlists.Create($"{name} {copy}");
+        if (playlist == null) return;
+        foreach (var song in songs) settings.Playlists.Add(playlist, GuestCatalog.ToEntry(song));
+        PlaylistsChanged();
+        ShowNotice($"Saved {songs.Length} songs as “{playlist.Name}”.");
+    }
+
+    private void PlaylistsChanged()
+    {
+        Save();
+        Lists.Refresh();
+        ShowPlaylistLinks();
+    }
+
+    private void ShowPlaylistLinks()
+    {
+        PlaylistLinks.Children.Clear();
+        foreach (var playlist in settings.Playlists.Items)
+        {
+            var link = new Button
+            {
+                Style = (Style)FindResource("Row"), Padding = new Thickness(14, 9, 14, 9),
+                Content = new TextBlock { Text = playlist.Name, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = playlist.Name
+            };
+            link.SetResourceReference(ForegroundProperty, "Muted");
+            link.Click += (_, _) =>
+            {
+                SelectPanel("PlaylistPanel");
+                Lists.Open(playlist);
+            };
+            PlaylistLinks.Children.Add(link);
+        }
+        if (settings.Playlists.Items.Count > 0) return;
+        PlaylistLinks.Children.Add(new TextBlock
+        {
+            Text = "Playlists you make appear here.", Style = (Style)FindResource("Detail"), Margin = new Thickness(14, 4, 8, 0)
+        });
+    }
+
+    private void NewPlaylistClick(object sender, RoutedEventArgs e)
+    {
+        SelectPanel("PlaylistPanel");
+        Lists.BeginCreate();
+    }
+
+    private void OpenPicker(Track track, FrameworkElement anchor)
+    {
+        if (track.Id.Length != 11)
+        {
+            ShowNotice("Only songs found through search can go in a playlist.");
+            return;
+        }
+        pickerTrack = track;
+        PickerRows.Children.Clear();
+        foreach (var playlist in settings.Playlists.Items)
+        {
+            var row = new Button
+            {
+                Style = (Style)FindResource("Row"), Padding = new Thickness(10, 9, 10, 9),
+                Content = new TextBlock { Text = playlist.Name, TextTrimming = TextTrimming.CharacterEllipsis }
+            };
+            AutomationProperties.SetAutomationId(row, "PickerPlaylist");
+            row.Click += (_, _) => AddToPlaylist(playlist);
+            PickerRows.Children.Add(row);
+        }
+        PickerName.Clear();
+        Picker.PlacementTarget = anchor;
+        Picker.IsOpen = true;
+        if (settings.Playlists.Items.Count == 0) PickerName.Focus();
+    }
+
+    private void AddToPlaylist(Playlist playlist)
+    {
+        Picker.IsOpen = false;
+        if (pickerTrack == null) return;
+        bool added = settings.Playlists.Add(playlist, GuestCatalog.ToEntry(pickerTrack));
+        ShowNotice(added ? $"Added to “{playlist.Name}”." : $"Already in “{playlist.Name}”.");
+        if (added) PlaylistsChanged();
+    }
+
+    private void PickerCreateClick(object sender, RoutedEventArgs e)
+    {
+        if (settings.Playlists.Create(PickerName.Text) is { } playlist) AddToPlaylist(playlist);
+        else PickerName.Focus();
+    }
+
+    private void PickerKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        PickerCreateClick(sender, e);
+    }
+
+    private void LibraryChanged(string id)
+    {
+        RenderSave();
+        if (id.Length == 0) ShowLibrary();
+    }
+
+    private void ShowLibrary()
+    {
+        var songs = Library.Songs;
+        Downloads.Show(songs.Select(Library.ToTrack));
+        Downloads.SetCurrent(shownId);
+        LibraryCount.Text = songs.Count == 1 ? "1 song saved on this PC" : $"{songs.Count} songs saved on this PC";
+        LibraryEmpty.Visibility = songs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FolderLabel.Text = Library.Folder;
+    }
+
+    private void OpenFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(Library.Folder);
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Library.Folder } })?.Dispose();
+        }
+        catch (Exception error) when (Settings.IsFileError(error) || error is Win32Exception)
+        {
+            ShowNotice($"Couldn’t open the folder: {error.Message}");
+        }
+    }
+
+    private void ChooseFolderClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Choose where Melody saves songs" };
+        if (Directory.Exists(Library.Folder)) dialog.InitialDirectory = Library.Folder;
+        if (dialog.ShowDialog(this) != true || !Settings.ValidFolder(dialog.FolderName)) return;
+        settings.DownloadFolder = dialog.FolderName;
+        Save();
+        Library.Refresh();
+    }
+
+    private void SavePlayedClick(object sender, RoutedEventArgs e)
+    {
+        settings.SaveWhenPlayed = SavePlayed.IsChecked == true;
+        Save();
+    }
+
+    private void ThemeChecked(object sender, RoutedEventArgs e)
+    {
+        if (applying || !IsInitialized) return;
+        settings.Light = LightTheme.IsChecked == true;
+        ApplyAppearance();
+        Save();
+    }
+
+    private void SceneChecked(object sender, RoutedEventArgs e)
+    {
+        if (applying || !IsInitialized || e.OriginalSource is not RadioButton { Content: string scene }) return;
+        sceneChosen = true;
+        if (scene == "Clip" && !File.Exists(settings.Clip) && !ChooseClip()) scene = settings.Scene;
+        settings.Scene = scene;
+        ApplyAppearance();
+        Save();
+    }
+
+    // Choosing Clip again while it is already selected picks a different video.
+    private void SceneClick(object sender, RoutedEventArgs e)
+    {
+        bool chosen = sceneChosen;
+        sceneChosen = false;
+        if (chosen || e.OriginalSource is not RadioButton { Content: "Clip" } || !ChooseClip()) return;
+        ApplyAppearance();
+        Save();
+    }
+
+    private bool ChooseClip()
+    {
+        var dialog = new OpenFileDialog { Title = "Choose a looping video", Filter = "Video|*.mp4;*.wmv;*.m4v;*.mov;*.avi" };
+        if (dialog.ShowDialog(this) != true) return false;
+        settings.Clip = dialog.FileName;
+        return true;
+    }
+
+    private void ApplyAppearance()
+    {
+        bool light = settings.Light;
+        var palette = Application.Current.Resources;
+        void Set(string name, string dark, string bright) =>
+            palette[name] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(light ? bright : dark));
+        Set("Surface", "#0F1113", "#F2F4F1");
+        Set("Rail", "#181B1E", "#FFFFFF");
+        Set("Inset", "#272B2F", "#E7EAE6");
+        Set("Line", "#2B3035", "#DCE1DC");
+        Set("Ink", "#F3F5F4", "#17201D");
+        Set("Muted", "#A3ABA9", "#5B6865");
+        Set("Accent", "#7FE3B2", "#0F7A53");
+        Set("OnAccent", "#0C2A1F", "#FFFFFF");
+        applying = true;
+        DarkTheme.IsChecked = !light;
+        LightTheme.IsChecked = light;
+        foreach (RadioButton chip in Scenes.Children) chip.IsChecked = (string)chip.Content == settings.Scene;
+        applying = false;
+        widget.ApplyAppearance();
+        TintTitleBar();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
+
+    // Matches the Windows title bar to the theme. Older Windows versions ignore these and keep their own colours.
+    private void TintTitleBar()
+    {
+        nint handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0) return;
+        int dark = settings.Light ? 0 : 1;
+        _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
+        var surface = ((SolidColorBrush)Application.Current.Resources["Surface"]).Color;
+        int caption = surface.R | surface.G << 8 | surface.B << 16;
+        _ = DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
     }
 
     internal void SetWidgetVisible(bool visible, bool persist = true)
     {
         if (visible) widget.Show();
         else widget.Hide();
-        WidgetToggle.Content = visible ? "Hide widget" : "Show widget";
+        ShowWidget.IsChecked = visible;
+        WidgetToggle.Content = visible ? "Hide desktop widget" : "Show desktop widget";
         if (!persist) return;
         settings.WidgetVisible = visible;
         Save();
     }
 
     private void ToggleWidgetClick(object sender, RoutedEventArgs e) => SetWidgetVisible(!widget.IsVisible);
+    private void ShowWidgetClick(object sender, RoutedEventArgs e) => SetWidgetVisible(ShowWidget.IsChecked == true);
 
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --widget";
@@ -141,7 +705,6 @@ public partial class MainWindow : Window
         catch (Exception error) when (Settings.IsFileError(error) || error is System.Security.SecurityException)
         {
             AutoStart.IsEnabled = false;
-            ShowNotice($"Cannot read startup settings: {error.Message}");
         }
     }
 
@@ -160,7 +723,28 @@ public partial class MainWindow : Window
         catch (Exception error) when (Settings.IsFileError(error) || error is System.Security.SecurityException)
         {
             ReadStartup();
-            ShowNotice($"Cannot change startup settings: {error.Message}");
+            ShowNotice($"Couldn’t change the startup setting: {error.Message}");
+        }
+    }
+
+    private void ShowNotice(string text)
+    {
+        noticeTimer.Stop();
+        Notice.Text = text;
+        NoticeBox.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        widget.SetMessage(text);
+        if (text.Length > 0) noticeTimer.Start();
+    }
+
+    private void Save()
+    {
+        try
+        {
+            settings.Save();
+        }
+        catch (Exception error) when (Settings.IsFileError(error))
+        {
+            ShowNotice($"Couldn’t save settings: {error.Message}");
         }
     }
 
@@ -175,311 +759,24 @@ public partial class MainWindow : Window
         if (!closing && widget.IsVisible)
         {
             e.Cancel = true;
-            if (onlinePlayer != null) _ = OnlineCommand("pause");
             Hide();
             return;
         }
         closing = true;
-        clock.Stop();
+        progress.Stop();
+        noticeTimer.Stop();
         Catalog.Stop();
-        downloading?.Cancel();
         ClockTools.Stop();
         Sports.Stop();
-        Reminders.Stop();
-        onlinePlayer?.Close();
-        player.Close();
+        Library.Stop();
+        player.Dispose();
         try
         {
-            wallpaper.Restore();
             settings.Save();
         }
-        catch (Exception error) when (IsDesktopError(error))
-        {
-            MessageBox.Show(this, $"Melody could not finish restoring or saving settings.\n{error.Message}", "Melody");
-        }
-    }
-
-    private void PanelClick(object sender, RoutedEventArgs e)
-    {
-        if (e.OriginalSource is Button { Tag: string page }) SelectPanel(page);
-    }
-
-    private void OpenPanelClick(object sender, RoutedEventArgs e) => SelectPanel((string)((Button)sender).Tag);
-
-    private void SelectPanel(string page)
-    {
-        foreach (Button button in Navigation.Children)
-        {
-            bool selected = (string)button.Tag == page;
-            button.SetResourceReference(ForegroundProperty, selected ? "Accent" : "Ink");
-            if (selected)
-            {
-                PageTitle.Text = (string)button.Content;
-                button.SetResourceReference(BackgroundProperty, "Inset");
-            }
-            else button.ClearValue(BackgroundProperty);
-            button.FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
-        }
-        foreach (StackPanel panel in Panels.Children)
-            panel.Visibility = panel.Name == page ? Visibility.Visible : Visibility.Collapsed;
-        if (page == "MusicPanel") Catalog.FocusSearch();
-        Drawer.ScrollToHome();
-        ShowNotice("");
-    }
-
-    private void ShowNotice(string text)
-    {
-        Notice.Text = text;
-        Notice.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        widget.SetMessage(text);
-    }
-
-    private void Save()
-    {
-        try { settings.Save(); }
         catch (Exception error) when (Settings.IsFileError(error))
         {
-            ShowNotice($"Could not save settings: {error.Message}");
-        }
-    }
-
-    private void ApplyAppearance()
-    {
-        bool light = active?.Light ?? settings.Light;
-        var palette = Application.Current.Resources;
-        void Set(string name, string color) =>
-            palette[name] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        Set("Surface", light ? "#E6E8E4" : "#24282C");
-        Set("Rail", light ? "#D5DBD6" : "#191D21");
-        Set("Inset", light ? "#F4F6F3" : "#363C41");
-        Set("Ink", light ? "#1D302B" : "#F4F7F6");
-        Set("Muted", light ? "#455954" : "#BBC4C3");
-        Set("Accent", light ? "#116549" : "#88E8B8");
-        Set("OnAccent", light ? "#F7FFFC" : "#102B22");
-        ClipButton.Content = settings.Clip is null ? "Choose a looping video" : ShortName(settings.Clip);
-        widget.GlassBrush.Color = ((SolidColorBrush)palette["Rail"]).Color;
-        widget.Art.SetScene(active?.Scene ?? settings.Scene, settings.Clip);
-        Art.SetScene(active?.Scene ?? settings.Scene, settings.Clip);
-        ActiveBar.Visibility = active != null || settings.PendingRestore != null ? Visibility.Visible : Visibility.Collapsed;
-        ActiveName.Text = active?.Name ?? "Wallpaper restore pending";
-        widget.End.Visibility = ActiveBar.Visibility;
-        widget.End.Content = "End  /  " + (ActiveName.Text.Length > 33 ? ActiveName.Text[..30] + "..." : ActiveName.Text);
-    }
-
-    private static string ShortName(string file)
-    {
-        var name = Path.GetFileName(file);
-        return name.Length > 32 ? name[..29] + "..." : name;
-    }
-
-    private void StyleClick(object sender, RoutedEventArgs e)
-    {
-        var scene = (string)((Button)sender).Content;
-        if (scene == "Clip" && !File.Exists(settings.Clip))
-        {
-            ClipClick(sender, e);
-            return;
-        }
-        ChooseStyle(scene);
-    }
-
-    private void ChooseStyle(string scene)
-    {
-        ShowNotice("");
-        if (active is null) settings.Scene = scene;
-        else active = active with { Scene = scene };
-        ApplyAppearance();
-        Save();
-    }
-
-    private void ToneClick(object sender, RoutedEventArgs e)
-    {
-        bool light = (string)((Button)sender).Tag == "Light";
-        if (active is null) settings.Light = light;
-        else active = active with { Light = light };
-        ApplyAppearance();
-        Save();
-    }
-
-    private void ClipClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = "Local video|*.mp4;*.wmv;*.m4v;*.mov;*.avi" };
-        if (dialog.ShowDialog(this) != true) return;
-        settings.Clip = dialog.FileName;
-        ChooseStyle("Clip");
-    }
-
-    private void PictureClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = "Wallpaper image|*.jpg;*.jpeg;*.png;*.bmp" };
-        if (dialog.ShowDialog(this) == true) SetPicture(dialog.FileName);
-    }
-
-    private void ClearPictureClick(object sender, RoutedEventArgs e) => SetPicture(null);
-
-    private void SetPicture(string? path)
-    {
-        picturePath = path;
-        Picture.Content = path == null ? "Choose wallpaper (optional)" : ShortName(path);
-        ClearPicture.Visibility = path == null ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void SaveRoutineClick(object sender, RoutedEventArgs e)
-    {
-        string name = RoutineName.Text.Trim(), link = RoutineLink.Text.Trim();
-        if (name.Length == 0 || link.Length > 0 && !YouTube.ValidLink(link))
-        {
-            ShowNotice("Enter a name. Leave the link blank or use a full https:// YouTube link.");
-            return;
-        }
-        if (RoutineScene.SelectedItem is not string scene || (scene == "Clip" && !File.Exists(settings.Clip)))
-        {
-            ShowNotice("Choose a video under Style before using Clip.");
-            return;
-        }
-        settings.Routines.Add(new(name, link, scene, RoutineTone.SelectedIndex == 1, picturePath,
-            selectedApps.ToArray(), OpenNotifications.IsChecked == true));
-        selectedApps.Clear();
-        ChosenApps.Children.Clear();
-        OpenNotifications.IsChecked = false;
-        RoutineName.Clear();
-        RoutineLink.Clear();
-        SetPicture(null);
-        ShowNotice("");
-        ShowRoutines();
-        Drawer.ScrollToHome();
-        Save();
-    }
-
-    private void AddAppsClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = "Windows applications|*.exe", Multiselect = true };
-        if (dialog.ShowDialog(this) != true) return;
-        foreach (var path in dialog.FileNames)
-        {
-            if (selectedApps.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
-            if (selectedApps.Count == 10 || !Routine.IsLocalApp(path))
-            {
-                ShowNotice("Choose up to 10 local Windows .exe files.");
-                break;
-            }
-            selectedApps.Add(path);
-            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 0) };
-            var remove = new Button { Content = "Remove" };
-            DockPanel.SetDock(remove, Dock.Right);
-            remove.Click += (_, _) =>
-            {
-                selectedApps.Remove(path);
-                ChosenApps.Children.Remove(row);
-            };
-            row.Children.Add(remove);
-            row.Children.Add(new TextBlock { Text = path, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = path });
-            ChosenApps.Children.Add(row);
-        }
-    }
-
-    private void ShowRoutines()
-    {
-        widget.SetRoutines(StartRoutine);
-        SavedRoutines.Children.Clear();
-        foreach (var routine in settings.Routines)
-        {
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var remove = new Button { Content = "Remove", Margin = new Thickness(6, 0, 0, 0) };
-            DockPanel.SetDock(remove, Dock.Right);
-            remove.Click += (_, _) =>
-            {
-                settings.Routines.Remove(routine);
-                ShowRoutines();
-                Save();
-            };
-            row.Children.Add(remove);
-            var start = new Button
-            {
-                Content = new TextBlock { Text = "Start  /  " + routine.Name, TextTrimming = TextTrimming.CharacterEllipsis },
-                ToolTip = string.Join("\n", new[] { routine.Scene, routine.Wallpaper, routine.Link,
-                    routine.Notifications ? "Windows notification settings" : null }.Concat(routine.Apps ?? [])
-                    .Where(line => !string.IsNullOrEmpty(line)))
-            };
-            start.Click += (_, _) => StartRoutine(routine);
-            row.Children.Add(start);
-            SavedRoutines.Children.Add(row);
-        }
-    }
-
-    private static bool IsDesktopError(Exception error) =>
-        Settings.IsFileError(error) || error is COMException or InvalidOperationException or InvalidCastException;
-
-    private void StartRoutine(Routine routine)
-    {
-        if (!EndRoutine()) return;
-        if (routine.Scene == "Clip" && !File.Exists(settings.Clip))
-        {
-            ShowNotice("Choose a replacement video under Style first.");
-            return;
-        }
-        if (routine.Link.Length > 0 && !OpenOnline(routine.Link)) return;
-        var errors = new List<string>();
-        foreach (string path in routine.Apps ?? [])
-        {
-            if (!Routine.IsLocalApp(path) || !File.Exists(path))
-            {
-                errors.Add($"App not found: {Path.GetFileName(path)}");
-                continue;
-            }
-            try
-            {
-                using var process = Process.Start(new ProcessStartInfo(path)
-                {
-                    UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path)!
-                });
-            }
-            catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException)
-            {
-                errors.Add($"{Path.GetFileName(path)}: {error.Message}");
-            }
-        }
-        if (routine.Notifications)
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true })?.Dispose();
-            }
-            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
-            {
-                errors.Add($"Cannot open Windows settings: {error.Message}");
-            }
-        }
-        active = routine;
-        try
-        {
-            if (routine.Wallpaper != null) wallpaper.Apply(routine.Wallpaper);
-        }
-        catch (Exception error) when (IsDesktopError(error))
-        {
-            errors.Add($"Wallpaper not applied: {error.Message}");
-        }
-        ApplyAppearance();
-        if (errors.Count > 0) ShowNotice(string.Join("\n", errors));
-    }
-
-    private void EndClick(object sender, RoutedEventArgs e) => EndRoutine();
-
-    private bool EndRoutine()
-    {
-        try
-        {
-            wallpaper.Restore();
-            active = null;
-            ShowNotice("");
-            ApplyAppearance();
-            return true;
-        }
-        catch (Exception error) when (IsDesktopError(error))
-        {
-            ApplyAppearance();
-            ShowNotice($"Could not restore wallpaper: {error.Message}");
-            return false;
+            MessageBox.Show(this, $"Melody couldn’t save its settings.\n{error.Message}", "Melody");
         }
     }
 }

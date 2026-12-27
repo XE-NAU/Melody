@@ -1,8 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using Entry = Melody.TrackShelfState.Entry;
 using Playlist = Melody.PlaylistCollection.Playlist;
+using Track = Melody.GuestCatalog.Track;
 
 namespace Melody;
 
@@ -11,81 +11,102 @@ public partial class Playlists : UserControl
     private enum Mode { Browse, Create, Rename, Delete }
     private PlaylistCollection state = new();
     private Action save = () => { };
-    private Entry? pending;
+    private Playlist? selected;
     private Mode mode;
-    private Playlist? Selected => Picker.SelectedItem as Playlist;
 
-    internal event Action<IReadOnlyList<Entry>, int>? PlayRequested;
-    internal event Action<Entry>? QueueRequested;
-    internal event Action<string>? Failed;
+    internal event Action<IReadOnlyList<Track>, int, string>? PlayRequested;
+    internal event Action? Changed;
 
-    public Playlists() => InitializeComponent();
+    public Playlists()
+    {
+        InitializeComponent();
+        Rows.PlayRequested += Play;
+        Rows.RemoveRequested += index =>
+        {
+            selected!.Tracks.RemoveAt(index);
+            Commit();
+        };
+        Rows.MoveRequested += (index, step) =>
+        {
+            var tracks = selected!.Tracks;
+            int target = index + step;
+            if (target < 0 || target >= tracks.Count) return;
+            (tracks[index], tracks[target]) = (tracks[target], tracks[index]);
+            Commit();
+        };
+    }
 
     internal void Initialize(PlaylistCollection state, Action save)
     {
         this.state = state;
         this.save = save;
-        pending = null;
-        Select(state.Items.FirstOrDefault());
+        Open(state.Items.FirstOrDefault());
     }
 
-    internal void AddSong(Entry item)
+    internal void Open(Playlist? playlist)
     {
-        pending = PlaylistCollection.Song(item);
-        Show(Mode.Browse);
-        if (pending == null)
-            Failed?.Invoke("Choose an individual YouTube or YouTube Music song.");
-        else if (Selected == null)
-            NameInput.Focus();
-        else
-            Picker.Focus();
-    }
-
-    private void Select(Playlist? playlist)
-    {
-        Picker.ItemsSource = state.Items.ToArray();
-        Picker.SelectedItem = playlist;
+        selected = playlist != null && state.Items.Contains(playlist) ? playlist : state.Items.FirstOrDefault();
         Show(Mode.Browse);
     }
 
-    private void Show(Mode next)
-    {
-        mode = Selected == null ? Mode.Create : next;
-        bool browse = mode == Mode.Browse;
-        Prompt.Text = mode switch
-        {
-            Mode.Delete => $"Delete “{Selected!.Name}” and its song list from this device?",
-            Mode.Rename => "Rename playlist",
-            Mode.Create when pending != null => "Name a new playlist for this song",
-            Mode.Create => "Name a new playlist · Saved on this device",
-            _ when pending != null => "Choose a playlist for this song",
-            _ => "Saved on this device · No sign-in needed"
-        };
-        SongTitle.Text = pending?.Title ?? "";
-        SongTitle.Visibility = Visible(pending != null);
-        Chooser.Visibility = Visible(browse);
-        AddButton.Visibility = CancelAdd.Visibility = Visible(pending != null);
-        Editor.Visibility = Visible(!browse);
-        NameInput.Visibility = Visible(mode != Mode.Delete);
-        NameInput.Text = mode == Mode.Rename ? Selected!.Name : "";
-        CancelEdit.Visibility = Visible(Selected != null || pending != null);
-        Confirm.Content = mode switch
-        {
-            Mode.Delete => "Delete playlist",
-            Mode.Rename => "Save name",
-            _ => pending != null ? "Create and add" : "Create playlist"
-        };
-        Contents.Visibility = Visible(browse && pending == null);
-        Status.Visibility = Visibility.Collapsed;
-    }
+    internal void Refresh() => Open(selected);
+    internal void SetCurrent(string? id) => Rows.SetCurrent(id);
 
-    private static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
-
-    private void NewClick(object sender, RoutedEventArgs e)
+    internal void BeginCreate()
     {
         Show(Mode.Create);
         NameInput.Focus();
     }
+
+    private static IReadOnlyList<Track> Songs(Playlist playlist) =>
+        playlist.Tracks.Select(GuestCatalog.FromEntry).OfType<Track>().ToArray();
+
+    private void Show(Mode next)
+    {
+        mode = selected == null ? Mode.Create : next;
+        Tiles.Children.Clear();
+        foreach (var playlist in state.Items)
+        {
+            var tile = new RadioButton
+            {
+                Content = playlist.Name, Style = (Style)FindResource("Chip"), IsChecked = playlist == selected,
+                Margin = new Thickness(0, 0, 8, 8), GroupName = "Playlists"
+            };
+            tile.Checked += (_, _) => Open(playlist);
+            Tiles.Children.Add(tile);
+        }
+
+        Editor.Visibility = mode == Mode.Browse ? Visibility.Collapsed : Visibility.Visible;
+        Contents.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
+        Problem.Visibility = Visibility.Collapsed;
+        Prompt.Text = mode switch
+        {
+            Mode.Delete => $"Delete “{selected!.Name}” and its song list?",
+            Mode.Rename => "Rename playlist",
+            _ => state.Items.Count == 0 ? "Name your first playlist" : "Name the new playlist"
+        };
+        NameInput.Visibility = mode == Mode.Delete ? Visibility.Collapsed : Visibility.Visible;
+        NameInput.Text = mode == Mode.Rename ? selected!.Name : "";
+        Confirm.Content = mode switch { Mode.Delete => "Delete", Mode.Rename => "Save", _ => "Create" };
+        CancelEdit.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
+        if (selected == null) return;
+
+        var songs = Songs(selected);
+        NameLabel.Text = selected.Name;
+        CountLabel.Text = songs.Count == 1 ? "1 song" : $"{songs.Count} songs";
+        PlayAll.IsEnabled = songs.Count > 0;
+        Empty.Visibility = songs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Rows.Show(songs);
+    }
+
+    private void Commit()
+    {
+        save();
+        Show(Mode.Browse);
+        Changed?.Invoke();
+    }
+
+    private void NewClick(object sender, RoutedEventArgs e) => BeginCreate();
 
     private void RenameClick(object sender, RoutedEventArgs e)
     {
@@ -94,112 +115,49 @@ public partial class Playlists : UserControl
         NameInput.SelectAll();
     }
 
-    private void DeleteClick(object sender, RoutedEventArgs e) => Show(Mode.Delete);
-
-    private void CancelClick(object sender, RoutedEventArgs e)
+    private void DeleteClick(object sender, RoutedEventArgs e)
     {
-        if (mode == Mode.Browse || Selected == null) pending = null;
-        Show(Mode.Browse);
+        Show(Mode.Delete);
+        Confirm.Focus();
     }
+
+    private void CancelClick(object sender, RoutedEventArgs e) => Show(Mode.Browse);
 
     private void NameKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) ConfirmClick(sender, e);
-        else if (e.Key == Key.Escape) CancelClick(sender, e);
+        else if (e.Key == Key.Escape && selected != null) Show(Mode.Browse);
         else return;
         e.Handled = true;
     }
 
     private void ConfirmClick(object sender, RoutedEventArgs e)
     {
-        var playlist = Selected;
         if (mode == Mode.Delete)
         {
-            state.Items.Remove(playlist!);
-            playlist = state.Items.FirstOrDefault();
+            state.Items.Remove(selected!);
+            selected = state.Items.FirstOrDefault();
         }
         else
         {
-            if (mode == Mode.Create) playlist = state.Create(NameInput.Text);
-            else if (!state.Rename(playlist!, NameInput.Text)) playlist = null;
+            var playlist = mode == Mode.Create ? state.Create(NameInput.Text)
+                : state.Rename(selected!, NameInput.Text) ? selected : null;
             if (playlist == null)
             {
-                Notify("Choose a unique playlist name (1–80 characters).");
+                Problem.Text = "Use a name of 1 to 80 characters that isn’t taken by another playlist.";
+                Problem.Visibility = Visibility.Visible;
                 NameInput.Focus();
                 return;
             }
-            if (pending != null) state.Add(playlist, pending);
+            selected = playlist;
         }
-        pending = null;
-        Select(playlist);
-        save();
-    }
-
-    private void AddClick(object sender, RoutedEventArgs e)
-    {
-        if (Selected == null || pending == null) return;
-        if (!state.Add(Selected, pending))
-        {
-            Notify("This song is already in that playlist.");
-            return;
-        }
-        pending = null;
-        Show(Mode.Browse);
-        Changed();
-        Notify("Song added.");
-    }
-
-    private void Notify(string text)
-    {
-        Status.Text = text;
-        Status.Visibility = Visibility.Visible;
-    }
-
-    private void SelectionChangedHandler(object sender, SelectionChangedEventArgs e)
-    {
-        Status.Visibility = Visibility.Collapsed;
-        RefreshTracks();
-    }
-
-    private void Changed()
-    {
-        Status.Visibility = Visibility.Collapsed;
-        RefreshTracks();
-        save();
-    }
-
-    private void RefreshTracks()
-    {
-        var tracks = Selected?.Tracks ?? [];
-        CountLabel.Text = tracks.Count == 1 ? "1 song" : $"{tracks.Count} songs";
-        PlayAll.IsEnabled = tracks.Count > 0;
-        Empty.Visibility = Visible(tracks.Count == 0);
-        Rows.ItemsSource = tracks.Select((item, index) => new
-        {
-            Item = item, Index = index, Number = index + 1,
-            CanMoveUp = index > 0, CanMoveDown = index + 1 < tracks.Count
-        }).ToList();
+        Commit();
     }
 
     private void PlayAllClick(object sender, RoutedEventArgs e) => Play(0);
-    private void PlayClick(object sender, RoutedEventArgs e) => Play((int)((Button)sender).Tag);
-    private void Play(int index) => PlayRequested?.Invoke(Selected!.Tracks.ToArray(), index);
-    private void QueueClick(object sender, RoutedEventArgs e) => QueueRequested?.Invoke((Entry)((Button)sender).Tag);
 
-    private void RemoveClick(object sender, RoutedEventArgs e)
+    private void Play(int index)
     {
-        Selected!.Tracks.RemoveAt((int)((Button)sender).Tag);
-        Changed();
-    }
-
-    private void UpClick(object sender, RoutedEventArgs e) => Move((int)((Button)sender).Tag, -1);
-    private void DownClick(object sender, RoutedEventArgs e) => Move((int)((Button)sender).Tag, 1);
-
-    private void Move(int index, int delta)
-    {
-        var tracks = Selected!.Tracks;
-        int target = index + delta;
-        (tracks[index], tracks[target]) = (tracks[target], tracks[index]);
-        Changed();
+        if (selected != null) PlayRequested?.Invoke(Rows.Tracks, index, selected.Name);
     }
 }

@@ -9,17 +9,26 @@ internal static class GuestCatalog
     internal sealed record Track(string Id, string Title, string Artist, string Duration, Uri? Thumbnail);
     internal sealed record Page(IReadOnlyList<Track> Items, string? Next);
 
-    private const string Endpoint = "https://music.youtube.com/youtubei/v1/search";
+    private const string Api = "https://music.youtube.com/youtubei/v1/";
+    private const string Endpoint = Api + "search";
     private const string Songs = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
     private const string Videos = "EgWKAQIQAWoSEA4QCRADEAQQBRAKEBUQEBAR";
+    private static readonly object Context = new
+    {
+        client = new { clientName = "WEB_REMIX", clientVersion = "1.20230724.00.00", hl = "en" }
+    };
+    // A radio mix is about 0.5 MB of compact JSON (1.8 MB pretty-printed), so the cap is generous.
     private static readonly HttpClient Client = new(new HttpClientHandler
     {
         UseCookies = false, AllowAutoRedirect = false, MaxConnectionsPerServer = 6
     })
     {
         Timeout = TimeSpan.FromSeconds(18),
-        MaxResponseContentBufferSize = 4 * 1024 * 1024
+        MaxResponseContentBufferSize = 8 * 1024 * 1024
     };
+
+    internal static bool IsVideoId(string? id) =>
+        id is { Length: 11 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     internal static async Task<IReadOnlyList<Track>> SearchAsync(string query, CancellationToken token) =>
         (await SearchPageAsync(query, false, null, token).ConfigureAwait(false)).Items;
@@ -70,11 +79,7 @@ internal static class GuestCatalog
             if (!duration.Contains(':') || !duration.All(c => char.IsAsciiDigit(c) || c == ':')) duration = "";
             string image = item.Field("thumbnail").Field("musicThumbnailRenderer").Field("thumbnail")
                 .Array("thumbnails").LastOrDefault().Text("url");
-            if (!Uri.TryCreate(image, UriKind.Absolute, out var thumbnail) ||
-                thumbnail.Scheme != Uri.UriSchemeHttps || !thumbnail.IsDefaultPort || thumbnail.UserInfo.Length != 0 ||
-                thumbnail.Host is not ("yt3.googleusercontent.com" or "lh3.googleusercontent.com" or "i.ytimg.com" or "i9.ytimg.com"))
-                thumbnail = null;
-            items.Add(new Track(id, title, artist, duration, thumbnail));
+            items.Add(new Track(id, title, artist, duration, SafeThumbnail(image)));
         }
 
         string next = shelf.Array("continuations").FirstOrDefault().Field("nextContinuationData").Text("continuation");
@@ -83,6 +88,146 @@ internal static class GuestCatalog
 
     internal static Task<byte[]> ReadThumbnailAsync(Uri thumbnail, CancellationToken token) =>
         Client.GetByteArrayAsync(thumbnail, token);
+
+    // Search-box suggestions. They are a nicety, so a network or server problem just means "no suggestions".
+    internal static async Task<IReadOnlyList<string>> SuggestAsync(string input, CancellationToken token)
+    {
+        input = input?.Trim() ?? "";
+        if (input.Length == 0) return [];
+        try
+        {
+            return ParseSuggestions(await PostAsync("music/get_search_suggestions", new { context = Context, input }, token)
+                .ConfigureAwait(false));
+        }
+        catch (Exception error) when (IsServiceFailure(error, token))
+        {
+            return [];
+        }
+    }
+
+    internal static IReadOnlyList<string> ParseSuggestions(ReadOnlyMemory<byte> json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var found = new List<string>();
+        foreach (var section in document.RootElement.Array("contents"))
+            foreach (var row in section.Field("searchSuggestionsSectionRenderer").Array("contents"))
+            {
+                // Other row kinds here are artist and song cards, not text suggestions.
+                string text = RunsText(row.Field("searchSuggestionRenderer").Field("suggestion"));
+                if (text.Length > 0 && !found.Contains(text, StringComparer.OrdinalIgnoreCase)) found.Add(text);
+            }
+        return found.Take(8).ToArray();
+    }
+
+    // The automatic mix YouTube Music builds around one song (about 50 tracks).
+    internal static async Task<IReadOnlyList<Track>> RadioAsync(string videoId, CancellationToken token)
+    {
+        if (!IsVideoId(videoId)) throw new AudioException("That song link isn't valid.");
+        try
+        {
+            var payload = new { context = Context, videoId, playlistId = "RDAMVM" + videoId, isAudioOnly = true };
+            var tracks = ParseRadio(await PostAsync("next", payload, token).ConfigureAwait(false)).ToList();
+            int seed = tracks.FindIndex(track => track.Id == videoId);
+            if (seed > 0)
+            {
+                var first = tracks[seed];
+                tracks.RemoveAt(seed);
+                tracks.Insert(0, first);
+            }
+            return tracks;
+        }
+        catch (Exception error) when (IsServiceFailure(error, token))
+        {
+            throw new AudioException("Couldn't load the mix. Check your connection.", error);
+        }
+    }
+
+    internal static IReadOnlyList<Track> ParseRadio(ReadOnlyMemory<byte> json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var panel = document.RootElement.Field("contents").Field("singleColumnMusicWatchNextResultsRenderer")
+            .Field("tabbedRenderer").Field("watchNextTabbedResultsRenderer").Array("tabs").FirstOrDefault()
+            .Field("tabRenderer").Field("content").Field("musicQueueRenderer").Field("content")
+            .Field("playlistPanelRenderer");
+
+        var items = new List<Track>();
+        foreach (var row in panel.Array("contents"))
+        {
+            var item = row.Field("playlistPanelVideoRenderer");
+            // Songs that also have a music video arrive wrapped.
+            if (item.ValueKind != JsonValueKind.Object)
+                item = row.Field("playlistPanelVideoWrapperRenderer").Field("primaryRenderer").Field("playlistPanelVideoRenderer");
+            string id = item.Text("videoId");
+            if (!IsVideoId(id)) continue;
+            string title = RunsText(item.Field("title"));
+            if (title.Length == 0) continue;
+
+            // The byline reads "Artist • Album • Year" for songs and "Artist • views • likes" for videos.
+            string byline = RunsText(item.Field("longBylineText"));
+            if (byline.Length == 0) byline = RunsText(item.Field("shortBylineText"));
+            string artist = byline.Split('•', StringSplitOptions.TrimEntries)[0];
+            if (artist.Length == 0) artist = "Unknown artist";
+            string duration = RunsText(item.Field("lengthText"));
+            if (!duration.Contains(':') || !duration.All(c => char.IsAsciiDigit(c) || c == ':')) duration = "";
+
+            // Sizes are listed smallest first. Take the first that is big enough to look sharp, not the 850 px one.
+            var images = item.Field("thumbnail").Array("thumbnails");
+            var image = images.FirstOrDefault(entry =>
+                entry.Field("width") is { ValueKind: JsonValueKind.Number } width && width.TryGetInt32(out int pixels) && pixels >= 400);
+            if (image.ValueKind != JsonValueKind.Object) image = images.LastOrDefault();
+            items.Add(new Track(id, title, artist, duration, SafeThumbnail(image.Text("url"))));
+        }
+        return items.DistinctBy(track => track.Id).ToArray();
+    }
+
+    // Saved queue and favorite entries only keep "Song — Artist" and a link; this turns one back into a track.
+    internal static Track? FromEntry(TrackShelfState.Entry entry)
+    {
+        if (entry == null || TrackShelfState.Create(entry.Title, entry.Link) is not { } clean) return null;
+        int at = clean.Link.IndexOf("/watch?v=", StringComparison.Ordinal);
+        if (at < 0) return null;
+        string id = clean.Link[(at + "/watch?v=".Length)..];
+        if (!IsVideoId(id)) return null;
+
+        string title = clean.Title, artist = "";
+        int dash = title.LastIndexOf(" — ", StringComparison.Ordinal);
+        if (dash > 0 && dash + 3 < title.Length)
+        {
+            artist = title[(dash + 3)..].Trim();
+            title = title[..dash].Trim();
+        }
+        return new Track(id, title, artist, "", new Uri($"https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+    }
+
+    internal static TrackShelfState.Entry ToEntry(Track track) =>
+        new(string.IsNullOrWhiteSpace(track.Artist) ? track.Title : $"{track.Title} — {track.Artist}",
+            $"https://www.youtube.com/watch?v={track.Id}");
+
+    private static async Task<byte[]> PostAsync(string endpoint, object payload, CancellationToken token)
+    {
+        using var body = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var response = await Client.PostAsync(Api + endpoint + "?prettyPrint=false", body, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return bytes;
+    }
+
+    // True for network, server and bad-reply problems. HttpClient reports its own timeout as a cancellation,
+    // so a cancellation only counts as the caller's when the caller's token was really cancelled.
+    private static bool IsServiceFailure(Exception error, CancellationToken token) =>
+        error is HttpRequestException or JsonException ||
+        (error is OperationCanceledException && !token.IsCancellationRequested);
+
+    private static Uri? SafeThumbnail(string image) =>
+        Uri.TryCreate(image, UriKind.Absolute, out var thumbnail) &&
+        thumbnail.Scheme == Uri.UriSchemeHttps && thumbnail.IsDefaultPort && thumbnail.UserInfo.Length == 0 &&
+        thumbnail.Host is "yt3.googleusercontent.com" or "lh3.googleusercontent.com" or "i.ytimg.com" or "i9.ytimg.com"
+            ? thumbnail
+            : null;
+
+    private static string RunsText(JsonElement text) =>
+        string.Concat(text.Array("runs").Select(run => run.Text("text"))).ReplaceLineEndings(" ").Trim();
 
     private static string ColumnText(JsonElement column) =>
         string.Concat(column.Field("musicResponsiveListItemFlexColumnRenderer").Field("text")
