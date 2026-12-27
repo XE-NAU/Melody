@@ -4,7 +4,7 @@ Melody is a Windows music player with a translucent desktop widget. Search for a
 
 ## Versions
 
-**v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
+**v6.0** lets you use your own pictures for the app logo, the window background and the widget background. **v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
 
 ## Getting started
 
@@ -59,6 +59,18 @@ Choose what the widget shows in **Settings**: everything, music, or scores only.
 Closing the Melody window does not stop the music. Melody stays in the system tray beside the clock: click the icon to open it, right-click for play/pause, next, the widget and **Quit Melody**. Quit is also at the bottom of the sidebar.
 
 **Settings** has the download folder, dark or light theme, and the widget options: show or hide, start with Windows, what it shows, size, artwork style (cover, vinyl, buddy or your own looping clip) and background strength.
+
+## Your own logo and backgrounds
+
+In **Settings** you can choose your own picture for three things:
+
+- **App logo**: replaces Melody's logo in the sidebar, on the widget, in the taskbar and beside the clock.
+- **Window background**: shows behind the Melody window, with a slider for how strongly it shows.
+- **Widget background picture**: shows behind the widget; the widget's background strength slider sets how much the panel colour covers it.
+
+Melody copies each picture you choose into `%APPDATA%\Melody\Pictures` (the **Open folder** button in Settings takes you there). You can also put a file there yourself, named `logo`, `window` or `widget` with a `.png`, `.jpg`, `.jpeg`, `.bmp`, `.gif`, `.ico` or `.webp` ending, and Melody uses it the next time it starts. Removing a picture in Settings deletes only Melody's copy, never your original.
+
+The icon of `Melody.exe` itself, as shown in File Explorer and on shortcuts, is built into the program from [Melody.ico](./Melody/Melody.ico). Replace that file and publish again to change it.
 
 ## Build and check
 

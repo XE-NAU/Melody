@@ -197,6 +197,34 @@ internal static class Program
                   Library.PathOf("abc_12-ABCD")!.EndsWith(".m4a"), "A song with two files pointed at the older file");
             Check(Settings.ValidFolder(folder) && !Settings.ValidFolder("Music") && !Settings.ValidFolder(null), "Folder rules");
 
+            // The owner's own logo and background pictures are kept in one folder under fixed names.
+            string usual = Pictures.Folder;
+            Pictures.Folder = Path.Combine(folder, "Pictures");
+            try
+            {
+                var picture = Path.Combine(folder, "My Photo.PNG");
+                using (var file = File.Create(picture))
+                {
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(
+                        4, 4, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, new byte[64], 16)));
+                    encoder.Save(file);
+                }
+                Check(Pictures.Chosen("logo") == null, "A logo was found before one was chosen");
+                Check(Pictures.Choose("logo", picture) && Pictures.Chosen("logo") == Path.Combine(Pictures.Folder, "logo.png") &&
+                      Pictures.LoadFile(Pictures.Chosen("logo"), 64) != null, "Choosing a logo picture");
+                Check(!Pictures.Choose("window", Path.Combine(folder, "notes.txt")) && Pictures.Chosen("window") == null,
+                    "A file that is not a picture was accepted");
+                Check(Pictures.Choose("logo", Pictures.Chosen("logo")!) && File.Exists(Pictures.Chosen("logo")),
+                    "Choosing the picture already in use removed it");
+                Pictures.Clear("logo");
+                Check(Pictures.Chosen("logo") == null && File.Exists(picture), "Removing the logo failed or touched the original picture");
+            }
+            finally
+            {
+                Pictures.Folder = usual;
+            }
+
             // A song file whose header has an edit list, plus the same four letters inside the audio data.
             static byte[] Box(string kind, params byte[][] parts)
             {

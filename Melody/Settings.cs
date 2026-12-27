@@ -22,6 +22,7 @@ internal sealed class Settings
     public double WidgetOpacity { get; set; } = 0.84;
     public string WidgetView { get; set; } = "Full";
     public double WidgetScale { get; set; } = 1;
+    public double WindowPictureStrength { get; set; } = 0.35;
     public bool TrayHintShown { get; set; }
     public bool Light { get; set; }
     public string Scene { get; set; } = "Cover";
@@ -52,6 +53,8 @@ internal sealed class Settings
         settings.KeepEarlierSongs();
         settings.WidgetOpacity = Math.Clamp(settings.WidgetOpacity, .45, 1);
         settings.WidgetScale = double.IsFinite(settings.WidgetScale) ? Math.Clamp(settings.WidgetScale, .6, 1.5) : 1;
+        settings.WindowPictureStrength = double.IsFinite(settings.WindowPictureStrength)
+            ? Math.Clamp(settings.WindowPictureStrength, .1, 1) : .35;
         if (settings.WidgetView is not ("Full" or "Music" or "Scores")) settings.WidgetView = "Full";
         settings.Volume = double.IsFinite(settings.Volume) ? Math.Clamp(settings.Volume, 0, 1) : .8;
         if (!Enum.IsDefined(settings.Repeat)) settings.Repeat = RepeatMode.Off;

@@ -42,6 +42,12 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
+        <Rectangle x:Name="Wallpaper" Grid.RowSpan="2" Visibility="Collapsed" IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <ImageBrush x:Name="WallpaperBrush" Stretch="UniformToFill"/>
+            </Rectangle.Fill>
+        </Rectangle>
+
         <Grid x:Name="Browse">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="252"/>
@@ -50,8 +56,12 @@
             <local:SmoothBorder Margin="12,12,0,0" Radius="24" Background="{DynamicResource Rail}" Padding="12,18,12,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,2,0,22">
-                        <Path Stroke="{DynamicResource Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        <Path x:Name="LogoMark" Stroke="{DynamicResource Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="M2,9 L2,15 M9,3 L9,21 M16,7 L16,17 M23,10 L23,14" VerticalAlignment="Center"/>
+                        <local:SmoothBorder x:Name="LogoBox" Width="30" Height="30" Radius="8" ClipContent="True" Visibility="Collapsed"
+                                            Margin="-3,0,-2,0">
+                            <Image x:Name="LogoImage" Stretch="UniformToFill"/>
+                        </local:SmoothBorder>
                         <TextBlock Text="Melody" FontSize="21" FontWeight="SemiBold" Margin="11,0,0,0"/>
                     </StackPanel>
                     <Button DockPanel.Dock="Bottom" Click="QuitClick" Margin="0,2,0,0" Background="Transparent"
@@ -142,6 +152,40 @@
                                         </StackPanel>
                                         <TextBlock Text="Theme"/>
                                     </DockPanel>
+                                    <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
+                                    <DockPanel>
+                                        <Button x:Name="LogoClear" DockPanel.Dock="Right" Content="Use Melody’s" Tag="logo" Margin="8,0,0,0"
+                                                Click="PictureClearClick" AutomationProperties.AutomationId="SettingsLogoClear"/>
+                                        <Button DockPanel.Dock="Right" Content="Choose picture" Tag="logo" Margin="12,0,0,0"
+                                                Click="PictureClick" AutomationProperties.AutomationId="SettingsLogo"/>
+                                        <StackPanel>
+                                            <TextBlock Text="App logo"/>
+                                            <TextBlock x:Name="LogoLabel" Style="{StaticResource Detail}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,16,0,0">
+                                        <Button x:Name="WallpaperClear" DockPanel.Dock="Right" Content="Remove" Tag="window" Margin="8,0,0,0"
+                                                Click="PictureClearClick" AutomationProperties.AutomationId="SettingsWallpaperClear"/>
+                                        <Button DockPanel.Dock="Right" Content="Choose picture" Tag="window" Margin="12,0,0,0"
+                                                Click="PictureClick" AutomationProperties.AutomationId="SettingsWallpaper"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Window background"/>
+                                            <TextBlock x:Name="WallpaperLabel" Style="{StaticResource Detail}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel x:Name="WallpaperStrengthRow" Margin="0,14,0,0">
+                                        <Slider x:Name="WallpaperStrength" DockPanel.Dock="Right" Width="220" Minimum=".1" Maximum="1"
+                                                LargeChange=".1" SmallChange=".05" AutomationProperties.Name="Window background strength"
+                                                AutomationProperties.AutomationId="SettingsWallpaperStrength"/>
+                                        <TextBlock Text="How strongly it shows" Style="{StaticResource Detail}"/>
+                                    </DockPanel>
+                                    <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Open folder" Click="OpenPicturesClick" Margin="12,0,0,0"
+                                                AutomationProperties.AutomationId="SettingsPictures"/>
+                                        <TextBlock x:Name="PicturesLabel" Style="{StaticResource Detail}"
+                                                   AutomationProperties.AutomationId="SettingsPicturesPath"/>
+                                    </DockPanel>
                                 </StackPanel>
                             </local:SmoothBorder>
 
@@ -188,6 +232,16 @@
                                                 LargeChange=".1" SmallChange=".05" AutomationProperties.Name="Widget transparency"
                                                 AutomationProperties.AutomationId="SettingsGlass"/>
                                         <TextBlock Text="Background strength"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,16,0,0">
+                                        <Button x:Name="BackdropClear" DockPanel.Dock="Right" Content="Remove" Tag="widget" Margin="8,0,0,0"
+                                                Click="PictureClearClick" AutomationProperties.AutomationId="SettingsBackdropClear"/>
+                                        <Button DockPanel.Dock="Right" Content="Choose picture" Tag="widget" Margin="12,0,0,0"
+                                                Click="PictureClick" AutomationProperties.AutomationId="SettingsBackdrop"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Background picture"/>
+                                            <TextBlock x:Name="BackdropLabel" Style="{StaticResource Detail}" Margin="0,3,0,0"/>
+                                        </StackPanel>
                                     </DockPanel>
                                 </StackPanel>
                             </local:SmoothBorder>

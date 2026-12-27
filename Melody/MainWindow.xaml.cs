@@ -106,6 +106,12 @@ public partial class MainWindow : Window
         };
         tray = new Tray(() => OpenApp(), () => PlayClick(this, new RoutedEventArgs()), player.Next,
             () => SetWidgetVisible(!widget.IsVisible), Quit);
+        WallpaperStrength.Value = settings.WindowPictureStrength;
+        WallpaperStrength.ValueChanged += (_, e) =>
+        {
+            Wallpaper.Opacity = settings.WindowPictureStrength = e.NewValue;
+            dirty = true;
+        };
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         VersionLabel.Text = $"Melody {version?.Major}.{version?.Minor}";
         progress.Tick += Tick;
@@ -115,7 +121,62 @@ public partial class MainWindow : Window
         ShowPlaylistLinks();
         ShowLibrary();
         ApplyAppearance();
+        ApplyPictures();
         RenderPlayer();
+    }
+
+    // The owner's own logo and backgrounds, read from the pictures folder each time they change.
+    private void ApplyPictures()
+    {
+        string? logoFile = Pictures.Chosen("logo");
+        var logo = Pictures.LoadFile(logoFile, 128);
+        var wallpaper = Pictures.LoadFile(Pictures.Chosen("window"), 1920);
+        var backdrop = Pictures.LoadFile(Pictures.Chosen("widget"), 900);
+
+        LogoImage.Source = logo;
+        LogoBox.Visibility = logo == null ? Visibility.Collapsed : Visibility.Visible;
+        LogoMark.Visibility = logo == null ? Visibility.Visible : Visibility.Collapsed;
+        Icon = logo;
+        tray.SetIcon(logo == null ? null : logoFile);
+        WallpaperBrush.ImageSource = wallpaper;
+        Wallpaper.Opacity = settings.WindowPictureStrength;
+        Wallpaper.Visibility = wallpaper == null ? Visibility.Collapsed : Visibility.Visible;
+        widget.ShowPictures(logo, backdrop);
+
+        LogoLabel.Text = logo == null ? "Melody’s own logo" : "Your picture, shown in the app, the taskbar and beside the clock";
+        WallpaperLabel.Text = wallpaper == null ? "None" : "Your picture, behind the Melody window";
+        BackdropLabel.Text = backdrop == null ? "None" : "Your picture, behind the widget";
+        LogoClear.Visibility = logo == null ? Visibility.Collapsed : Visibility.Visible;
+        WallpaperClear.Visibility = WallpaperStrengthRow.Visibility = wallpaper == null ? Visibility.Collapsed : Visibility.Visible;
+        BackdropClear.Visibility = backdrop == null ? Visibility.Collapsed : Visibility.Visible;
+        PicturesLabel.Text = $"Kept in {Pictures.Folder}. You can also put files named logo, window or widget there yourself.";
+    }
+
+    private void PictureClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Choose a picture", Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.webp" };
+        if (dialog.ShowDialog(this) != true) return;
+        if (Pictures.Choose((string)((Button)sender).Tag, dialog.FileName)) ApplyPictures();
+        else ShowNotice("That file couldn’t be used. Choose a PNG, JPG, BMP, GIF, ICO or WebP picture.");
+    }
+
+    private void PictureClearClick(object sender, RoutedEventArgs e)
+    {
+        Pictures.Clear((string)((Button)sender).Tag);
+        ApplyPictures();
+    }
+
+    private void OpenPicturesClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(Pictures.Folder);
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Pictures.Folder } })?.Dispose();
+        }
+        catch (Exception error) when (Settings.IsFileError(error) || error is Win32Exception)
+        {
+            ShowNotice($"Couldn’t open the folder: {error.Message}");
+        }
     }
 
     internal void Start(bool widgetOnly)

@@ -61,13 +61,25 @@ public partial class Widget : Window
         Header.Visibility = Music.Visibility = TimerRow.Visibility = ScoresOnly ? Visibility.Collapsed : Visibility.Visible;
         ScoreRow.Visibility = settings.WidgetView == "Music" ? Visibility.Collapsed : Visibility.Visible;
         ScoreRow.Margin = new Thickness(0, ScoresOnly ? 0 : 8, 0, 0);
-        Card.Padding = ScoresOnly ? new Thickness(8, 7, 10, 7) : new Thickness(16, 10, 16, 14);
-        Card.Radius = ScoresOnly ? 22 : 30;
+        Body.Margin = ScoresOnly ? new Thickness(8, 7, 10, 7) : new Thickness(16, 10, 16, 14);
+        Card.Radius = Edge.Radius = ScoresOnly ? 22 : 30;
+        // With a picture behind the widget, the same setting decides how much the panel colour covers it.
+        TintBrush.Color = GlassBrush.Color;
+        TintBrush.Opacity = Math.Clamp(settings.WidgetOpacity - .4, .05, .6);
         Card.Cursor = ScoresOnly ? Cursors.SizeAll : null;
         ScoreButton.ToolTip = ScoresOnly ? "Drag to move. Click for the next match. Right-click for more." : "Click for the next match";
         Zoom.ScaleX = Zoom.ScaleY = settings.WidgetScale;
         Width = (ScoresOnly ? 318 : 372) * settings.WidgetScale;
         if (IsLoaded) FitWindow();
+    }
+
+    internal void ShowPictures(ImageSource? logo, ImageSource? background)
+    {
+        LogoImage.Source = logo;
+        LogoBox.Visibility = logo == null ? Visibility.Collapsed : Visibility.Visible;
+        LogoMark.Visibility = logo == null ? Visibility.Visible : Visibility.Collapsed;
+        BackdropBrush.ImageSource = background;
+        Backdrop.Visibility = Tint.Visibility = background == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal void ShowTrack(Track? track, bool playing, string? status)

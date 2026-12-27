@@ -27,8 +27,7 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <local:SmoothBorder x:Name="Card" Radius="30" Stroke="#30FFFFFF" StrokeThickness="1" Padding="16,10,16,14"
-                        PreviewMouseLeftButtonDown="CardPressed">
+    <local:SmoothBorder x:Name="Card" Radius="30" ClipContent="True" PreviewMouseLeftButtonDown="CardPressed">
         <local:SmoothBorder.Background>
             <SolidColorBrush x:Name="GlassBrush" Color="#181B1E"/>
         </local:SmoothBorder.Background>
@@ -49,7 +48,19 @@
                 <MenuItem Header="Quit Melody" Click="QuitClick"/>
             </ContextMenu>
         </local:SmoothBorder.ContextMenu>
-        <StackPanel>
+        <Grid>
+            <Rectangle x:Name="Backdrop" Visibility="Collapsed">
+                <Rectangle.Fill>
+                    <ImageBrush x:Name="BackdropBrush" Stretch="UniformToFill"/>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Rectangle x:Name="Tint" Visibility="Collapsed">
+                <Rectangle.Fill>
+                    <SolidColorBrush x:Name="TintBrush" Color="#181B1E"/>
+                </Rectangle.Fill>
+            </Rectangle>
+            <local:SmoothBorder x:Name="Edge" Radius="30" Stroke="#30FFFFFF" StrokeThickness="1" IsHitTestVisible="False"/>
+        <StackPanel x:Name="Body" Margin="16,10,16,14">
             <DockPanel x:Name="Header" Margin="0,0,-4,8">
                 <Button DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="&#xE8A7;" Width="32" Height="32" FontSize="13"
                         Click="OpenClick" ToolTip="Open Melody" AutomationProperties.Name="Open Melody"/>
@@ -58,8 +69,11 @@
                 <Button DockPanel.Dock="Right" x:Name="Time" Background="Transparent" Tag="TimerPanel" Click="OpenClick"
                         ToolTip="Clock and timer" FontWeight="SemiBold" Padding="8,4" Typography.NumeralAlignment="Tabular"/>
                 <StackPanel Orientation="Horizontal" Background="Transparent" Cursor="SizeAll" MouseLeftButtonDown="DragHeader">
-                    <Path Stroke="{DynamicResource Accent}" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    <Path x:Name="LogoMark" Stroke="{DynamicResource Accent}" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           Data="M2,8 L2,13 M8,3 L8,18 M14,6 L14,15 M20,9 L20,12" VerticalAlignment="Center"/>
+                    <local:SmoothBorder x:Name="LogoBox" Width="24" Height="24" Radius="7" ClipContent="True" Visibility="Collapsed">
+                        <Image x:Name="LogoImage" Stretch="UniformToFill"/>
+                    </local:SmoothBorder>
                     <TextBlock Text="Melody" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0"/>
                 </StackPanel>
             </DockPanel>
@@ -112,5 +126,6 @@
             <TextBlock x:Name="Message" Visibility="Collapsed" MaxHeight="54" Margin="2,8,0,0" Style="{StaticResource Detail}"
                        TextTrimming="CharacterEllipsis"/>
         </StackPanel>
+        </Grid>
     </local:SmoothBorder>
 </Window>
