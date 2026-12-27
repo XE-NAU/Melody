@@ -1,0 +1,29 @@
+<Window x:Class="Melody.ReminderPopup"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Melody"
+        Title="Melody reminder" Width="360" Height="168" WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False" ShowInTaskbar="False"
+        FontFamily="{DynamicResource Text}" FontSize="13" UseLayoutRounding="True" Foreground="{DynamicResource Ink}">
+    <local:SmoothBorder Radius="22" Background="{DynamicResource Surface}" Stroke="{DynamicResource Line}"
+                        StrokeThickness="1" Padding="18,14,18,16">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top">
+                <TextBlock x:Name="Repeat" DockPanel.Dock="Right" Style="{DynamicResource Detail}" TextWrapping="NoWrap"/>
+                <TextBlock Text="&#xEA8F;" FontFamily="{DynamicResource Icons}" FontSize="14"
+                           Foreground="{DynamicResource Accent}"/>
+                <TextBlock Text="Reminder" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="8,0,0,0"/>
+            </DockPanel>
+            <UniformGrid DockPanel.Dock="Bottom" Columns="2" Margin="-4,0">
+                <Button Content="Snooze 10 min" Margin="4,0" MinHeight="36" Click="SnoozeClick"
+                        ToolTip="Remind me again in 10 minutes" AutomationProperties.AutomationId="ReminderSnooze"/>
+                <Button Content="Done" Style="{DynamicResource Primary}" Margin="4,0" MinHeight="36" Click="DoneClick"
+                        AutomationProperties.AutomationId="ReminderDone"/>
+            </UniformGrid>
+            <!-- Room for three lines; a longer message ends in an ellipsis. -->
+            <TextBlock x:Name="Message" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="60"
+                       LineHeight="20" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis"
+                       Margin="0,6,0,8" AutomationProperties.AutomationId="ReminderPopupMessage"/>
+        </DockPanel>
+    </local:SmoothBorder>
+</Window>

@@ -1,6 +1,5 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -13,13 +12,10 @@ namespace Melody;
 
 public partial class Widget : Window
 {
-    private delegate void WindowEvent(nint hook, uint kind, nint window, int item, int child, uint thread, uint time);
-
     private readonly Settings settings;
     private readonly MainWindow home;
     private readonly Action save;
-    private readonly WindowEvent foregroundChanged;
-    private nint watch;
+    private ForegroundWatch? watch;
     private bool raised;
     private string? shownId;
 
@@ -28,7 +24,6 @@ public partial class Widget : Window
         this.home = home;
         this.settings = settings;
         this.save = save;
-        foregroundChanged = ForegroundChanged;
         InitializeComponent();
         UpdatePin();
         ScoreView.Show(null);
@@ -41,10 +36,7 @@ public partial class Widget : Window
         {
             if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
         };
-        Closed += (_, _) =>
-        {
-            if (watch != 0) UnhookWinEvent(watch);
-        };
+        Closed += (_, _) => watch?.Dispose();
     }
 
     private bool ScoresOnly => settings.WidgetView == "Scores";
@@ -124,7 +116,9 @@ public partial class Widget : Window
         FitWindow();
         if (!Topmost) LowerWindow();
         // Tells the widget when the desktop comes to the front, so it can stay in view.
-        watch = SetWinEventHook(3, 3, 0, foregroundChanged, 0, 0, 0);
+        if (watch != null) return;
+        watch = new ForegroundWatch();
+        watch.Changed += ForegroundChanged;
     }
 
     private void FitWindow()
@@ -170,15 +164,6 @@ public partial class Widget : Window
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(nint window, nint after, int x, int y, int cx, int cy, uint flags);
 
-    [DllImport("user32.dll")]
-    private static extern nint SetWinEventHook(uint first, uint last, nint module, WindowEvent handler, uint process, uint thread, uint flags);
-
-    [DllImport("user32.dll")]
-    private static extern bool UnhookWinEvent(nint hook);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(nint window, StringBuilder name, int size);
-
     // Without moving, resizing or activating the window.
     private const uint KeepAsIs = 0x13;
     private nint Handle => new WindowInteropHelper(this).Handle;
@@ -191,12 +176,10 @@ public partial class Widget : Window
 
     // "Show desktop" (Win+D, or a three-finger swipe down) raises the desktop over every window. The widget
     // belongs on the desktop, so it steps in front until another window is used again.
-    private void ForegroundChanged(nint hook, uint kind, nint window, int item, int child, uint thread, uint time)
+    private void ForegroundChanged(nint window, bool desktop)
     {
         if (!IsVisible || window == Handle) return;
-        var name = new StringBuilder(64);
-        GetClassName(window, name, name.Capacity);
-        if (name.ToString() is "WorkerW" or "Progman")
+        if (desktop)
         {
             raised = true;
             SetWindowPos(Handle, -1, 0, 0, 0, 0, KeepAsIs);
@@ -254,5 +237,6 @@ public partial class Widget : Window
 
     private void ViewClick(object sender, RoutedEventArgs e) => home.SetWidgetView((string)((MenuItem)sender).Tag);
     private void HideClick(object sender, RoutedEventArgs e) => home.SetWidgetVisible(false);
+    private void NotchClick(object sender, RoutedEventArgs e) => home.SetWidgetStyle("Notch");
     private void QuitClick(object sender, RoutedEventArgs e) => home.Quit();
 }

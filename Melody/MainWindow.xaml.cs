@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private readonly Settings settings;
     private readonly Widget widget;
     private readonly Tray tray;
+    private readonly Notch notch;
+    private bool widgetShown;
     private readonly Player player = new();
     private readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -44,6 +46,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Library.Use(() => settings.DownloadFolder ?? AudioEngine.DefaultFolder);
         widget = new Widget(this, settings, Save);
+        notch = new Notch(this, settings, Save);
 
         player.FindFile = track => Library.Playable(track.Id);
         player.Repeat = settings.Repeat;
@@ -75,17 +78,38 @@ public partial class MainWindow : Window
         widget.Next.Click += NextClick;
         widget.Loop.Click += LoopClick;
         widget.CountdownToggle.Click += (_, _) => ClockTools.ToggleTimer();
-        widget.Art.Failed += message =>
+        widget.Art.Failed += ArtFailed;
+        notch.ArtFailed += ArtFailed;
+        void ArtFailed(string message)
         {
+            if (settings.Scene == "Cover") return;
             settings.Scene = "Cover";
             ApplyAppearance();
             ShowNotice(message);
-        };
+        }
         ClockTools.Changed += (time, countdown) =>
-            widget.ShowClock(time, ClockTools.CanToggle ? countdown : null, ClockTools.IsPaused);
-        Sports.CardChanged += widget.ScoreView.Show;
-        Sports.CommentaryChanged += widget.ShowCommentary;
+        {
+            string? left = ClockTools.CanToggle ? countdown : null;
+            widget.ShowClock(time, left, ClockTools.IsPaused);
+            notch.ShowClock(time, left, ClockTools.IsPaused);
+        };
+        Sports.CardChanged += card =>
+        {
+            widget.ScoreView.Show(card);
+            notch.ShowScore(card);
+        };
+        Sports.CommentaryChanged += ShowCommentary;
         widget.Voice.Click += (_, _) => Sports.SetCommentary(!Sports.Commentary);
+
+        notch.Play.Click += PlayClick;
+        notch.Previous.Click += PreviousClick;
+        notch.Next.Click += NextClick;
+        notch.Loop.Click += LoopClick;
+        notch.Voice.Click += (_, _) => Sports.SetCommentary(!Sports.Commentary);
+        notch.TimerRequested += minutes => ClockTools.StartFor(TimeSpan.FromMinutes(minutes));
+        notch.TimerToggleRequested += ClockTools.ToggleTimer;
+        notch.TimerCancelRequested += ClockTools.CancelTimer;
+        ReminderCenter.Fired += ReminderFired;
 
         VolumeSlider.Value = settings.Volume;
         // The slider starts at zero, so a saved volume of zero raises no change and has to be applied here.
@@ -105,7 +129,14 @@ public partial class MainWindow : Window
             dirty = true;
         };
         tray = new Tray(() => OpenApp(), () => PlayClick(this, new RoutedEventArgs()), player.Next,
-            () => SetWidgetVisible(!widget.IsVisible), Quit);
+            () => SetWidgetVisible(!widgetShown), Quit);
+        NotchGlass.Value = settings.NotchOpacity;
+        NotchGlass.ValueChanged += (_, e) =>
+        {
+            settings.NotchOpacity = e.NewValue;
+            notch.ApplyAppearance();
+            dirty = true;
+        };
         WallpaperStrength.Value = settings.WindowPictureStrength;
         WallpaperStrength.ValueChanged += (_, e) =>
         {
@@ -142,6 +173,7 @@ public partial class MainWindow : Window
         Wallpaper.Opacity = settings.WindowPictureStrength;
         Wallpaper.Visibility = wallpaper == null ? Visibility.Collapsed : Visibility.Visible;
         widget.ShowPictures(logo, backdrop);
+        notch.ShowLogo(logo);
 
         LogoLabel.Text = logo == null ? "Melody’s own logo" : "Your picture, shown in the app, the taskbar and beside the clock";
         WallpaperLabel.Text = wallpaper == null ? "None" : "Your picture, behind the Melody window";
@@ -187,7 +219,9 @@ public partial class MainWindow : Window
         ReadStartup();
         ClockTools.StartClock();
         Sports.Initialize(settings.Scores, Save);
-        widget.ShowCommentary(Sports.Commentary);
+        ShowCommentary(Sports.Commentary);
+        ReminderCenter.Initialize(settings.Reminders, Save);
+        ClipboardHistory.Initialize(settings.Clipboard, Save);
         progress.Start();
         Task.Run(() => AudioEngine.TrimCache(0));
         PrepareEngine();
@@ -344,7 +378,8 @@ public partial class MainWindow : Window
         RenderSave();
         RenderModes();
         widget.ShowTrack(track, player.Playing, player.Loading ? "Loading…" : null);
-        tray.Update(track?.Title, player.Playing, widget.IsVisible);
+        notch.ShowTrack(track, player.Playing, player.Loading ? "Loading…" : null);
+        tray.Update(track?.Title, player.Playing, widgetShown);
     }
 
     private void RenderSave()
@@ -361,14 +396,14 @@ public partial class MainWindow : Window
 
     private void RenderModes()
     {
-        Loop.Content = widget.Loop.Content = player.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
+        Loop.Content = widget.Loop.Content = notch.Loop.Content = player.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
         string repeat = player.Repeat switch
         {
             RepeatMode.All => "Repeat all: on",
             RepeatMode.One => "Repeat this song: on",
             _ => "Repeat: off"
         };
-        foreach (var button in new[] { Loop, widget.Loop })
+        foreach (var button in new[] { Loop, widget.Loop, notch.Loop })
         {
             button.ToolTip = repeat;
             AutomationProperties.SetName(button, repeat);
@@ -705,7 +740,7 @@ public partial class MainWindow : Window
 
     private void SceneChecked(object sender, RoutedEventArgs e)
     {
-        if (applying || !IsInitialized || e.OriginalSource is not RadioButton { Content: string scene }) return;
+        if (applying || !IsInitialized || e.OriginalSource is not RadioButton { Tag: string scene }) return;
         sceneChosen = true;
         if (scene == "Clip" && !File.Exists(settings.Clip) && !ChooseClip()) scene = settings.Scene;
         settings.Scene = scene;
@@ -718,14 +753,14 @@ public partial class MainWindow : Window
     {
         bool chosen = sceneChosen;
         sceneChosen = false;
-        if (chosen || e.OriginalSource is not RadioButton { Content: "Clip" } || !ChooseClip()) return;
+        if (chosen || e.OriginalSource is not RadioButton { Tag: "Clip" } || !ChooseClip()) return;
         ApplyAppearance();
         Save();
     }
 
     private bool ChooseClip()
     {
-        var dialog = new OpenFileDialog { Title = "Choose a looping video", Filter = "Video|*.mp4;*.wmv;*.m4v;*.mov;*.avi" };
+        var dialog = new OpenFileDialog { Title = "Choose an animated GIF or a looping video", Filter = "GIF or video|*.gif;*.mp4;*.wmv;*.m4v;*.mov;*.avi" };
         if (dialog.ShowDialog(this) != true) return false;
         settings.Clip = dialog.FileName;
         return true;
@@ -748,11 +783,17 @@ public partial class MainWindow : Window
         applying = true;
         DarkTheme.IsChecked = !light;
         LightTheme.IsChecked = light;
-        foreach (RadioButton chip in Scenes.Children) chip.IsChecked = (string)chip.Content == settings.Scene;
+        foreach (RadioButton chip in Scenes.Children) chip.IsChecked = (string)chip.Tag == settings.Scene;
         foreach (RadioButton chip in Views.Children) chip.IsChecked = (string)chip.Tag == settings.WidgetView;
+        foreach (RadioButton chip in Styles.Children) chip.IsChecked = (string)chip.Tag == settings.WidgetStyle;
+        NotchMusic.IsChecked = settings.NotchMusic;
+        NotchTimer.IsChecked = settings.NotchTimer;
+        NotchScores.IsChecked = settings.NotchScores;
+        NotchRow.Visibility = NotchGlassRow.Visibility = settings.WidgetStyle == "Notch" ? Visibility.Visible : Visibility.Collapsed;
         ScaleLabel.Text = $"{settings.WidgetScale:P0}";
         applying = false;
         widget.ApplyAppearance();
+        notch.ApplyAppearance();
         TintTitleBar();
     }
 
@@ -771,19 +812,53 @@ public partial class MainWindow : Window
         _ = DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
     }
 
+    // The widget is either a card on the desktop or a notch at the top of the screen; only one shows at a time.
     internal void SetWidgetVisible(bool visible, bool persist = true)
     {
-        if (visible) widget.Show();
+        widgetShown = visible;
+        bool asNotch = settings.WidgetStyle == "Notch";
+        if (visible && !asNotch) widget.Show();
         else widget.Hide();
+        notch.SetShown(visible && asNotch);
         ShowWidget.IsChecked = visible;
-        WidgetToggle.Content = visible ? "Hide desktop widget" : "Show desktop widget";
+        string name = asNotch ? "notch" : "desktop widget";
+        WidgetToggle.Content = visible ? $"Hide {name}" : $"Show {name}";
         tray.Update(player.Current?.Title, player.Playing, visible);
         if (!persist) return;
         settings.WidgetVisible = visible;
         Save();
     }
 
-    private void ToggleWidgetClick(object sender, RoutedEventArgs e) => SetWidgetVisible(!widget.IsVisible);
+    internal void SetWidgetStyle(string style)
+    {
+        settings.WidgetStyle = style;
+        ApplyAppearance();
+        SetWidgetVisible(true);
+    }
+
+    private void StyleChecked(object sender, RoutedEventArgs e)
+    {
+        if (!applying && IsInitialized && e.OriginalSource is RadioButton { Tag: string style }) SetWidgetStyle(style);
+    }
+
+    private void NotchShowsClick(object sender, RoutedEventArgs e)
+    {
+        settings.NotchMusic = NotchMusic.IsChecked == true;
+        settings.NotchTimer = NotchTimer.IsChecked == true;
+        settings.NotchScores = NotchScores.IsChecked == true;
+        notch.ApplyAppearance();
+        Save();
+    }
+
+    private void ShowCommentary(bool on)
+    {
+        widget.ShowCommentary(on);
+        notch.ShowCommentary(on);
+    }
+
+    private void ReminderFired(Reminder reminder) => notch.ShowReminder(reminder.Message);
+
+    private void ToggleWidgetClick(object sender, RoutedEventArgs e) => SetWidgetVisible(!widgetShown);
     private void ShowWidgetClick(object sender, RoutedEventArgs e) => SetWidgetVisible(ShowWidget.IsChecked == true);
 
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -860,6 +935,9 @@ public partial class MainWindow : Window
         Catalog.Stop();
         ClockTools.Stop();
         Sports.Stop();
+        ReminderCenter.Fired -= ReminderFired;
+        ReminderCenter.Stop();
+        ClipboardHistory.Stop();
         Library.Stop();
         player.Dispose();
         tray.Dispose();

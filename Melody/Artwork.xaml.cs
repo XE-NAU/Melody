@@ -13,12 +13,16 @@ public partial class Artwork : System.Windows.Controls.UserControl
     private bool _playing;
     private Storyboard? _motion;
     private MediaElement? _clip;
+    private Image? _gif;
+    private AnimationClock? _gifClock;
+    private readonly Brush _backing;
 
     public event Action<string>? Failed;
 
     public Artwork()
     {
         InitializeComponent();
+        _backing = Backing.Background;
 
         var grooves = new GeometryGroup();
         var gaps = new GeometryGroup();
@@ -71,8 +75,15 @@ public partial class Artwork : System.Windows.Controls.UserControl
         bool run = _playing && IsVisible;
         if (_scene == "Clip")
         {
-            if (_clip is null && IsVisible)
+            if (_clip is null && _gif is null && IsVisible)
                 OpenClip();
+            else if (_gif is not null)
+            {
+                if (run)
+                    _gifClock?.Controller?.Resume();
+                else
+                    _gifClock?.Controller?.Pause();
+            }
             else if (run)
                 _clip?.Play();
             else
@@ -96,7 +107,12 @@ public partial class Artwork : System.Windows.Controls.UserControl
         if (!Uri.TryCreate(_clipPath, UriKind.Absolute, out var uri) ||
             !uri.IsFile || uri.IsUnc || !File.Exists(uri.LocalPath))
         {
-            FailClip("Choose a local video file that still exists.");
+            FailClip("Choose a local video or GIF that still exists.");
+            return;
+        }
+        if (Path.GetExtension(uri.LocalPath).Equals(".gif", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenGif(uri.LocalPath);
             return;
         }
 
@@ -119,6 +135,40 @@ public partial class Artwork : System.Windows.Controls.UserControl
             clip.Play();
         else
             clip.Pause();
+    }
+
+    // An animated GIF, such as a small dancing character. It moves while music plays and waits when it stops.
+    private async void OpenGif(string path)
+    {
+        var picture = new Image { Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        _gif = picture;
+        ClipHost.Children.Add(picture);
+        Backing.Background = Brushes.Transparent;
+        var frames = await GifFrames.LoadAsync(path);
+        if (_gif != picture)
+            return;
+        if (frames is null || frames.Pictures.Count == 0)
+        {
+            FailClip("Windows couldn't read this GIF. Try another one.");
+            return;
+        }
+
+        picture.Source = frames.Pictures[0];
+        if (frames.Pictures.Count == 1)
+            return;
+        var steps = new ObjectAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        var at = TimeSpan.Zero;
+        for (int i = 0; i < frames.Pictures.Count; i++)
+        {
+            steps.KeyFrames.Add(new DiscreteObjectKeyFrame(frames.Pictures[i], KeyTime.FromTimeSpan(at)));
+            at += frames.Delays[i];
+        }
+        steps.Duration = at;
+        _gifClock = steps.CreateClock();
+        picture.ApplyAnimationClock(Image.SourceProperty, _gifClock);
+        if (!(_playing && IsVisible))
+            _gifClock.Controller?.Pause();
     }
 
     private void OnMediaOpened(object sender, RoutedEventArgs e)
@@ -152,6 +202,14 @@ public partial class Artwork : System.Windows.Controls.UserControl
     {
         _motion?.Remove(this);
         _motion = null;
+        if (_gif is not null)
+        {
+            _gif.ApplyAnimationClock(Image.SourceProperty, null);
+            ClipHost.Children.Remove(_gif);
+            _gif = null;
+            _gifClock = null;
+            Backing.Background = _backing;
+        }
         if (_clip is null)
             return;
 

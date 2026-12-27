@@ -1,0 +1,139 @@
+<UserControl x:Class="Melody.MixerPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Melody"
+             Foreground="{DynamicResource Ink}" Typography.NumeralAlignment="Tabular">
+    <UserControl.Resources>
+        <!-- One line of the mixer: picture, name, volume slider, percentage and mute button.
+             The output device and every app use it; the triggers at the end resize it for each case. -->
+        <DataTemplate x:Key="MixerLine">
+            <local:SmoothBorder x:Name="Box" Radius="14" Background="{DynamicResource Rail}" Padding="14,9"
+                                Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <local:SmoothBorder x:Name="Tile" Width="36" Height="36" Radius="11"
+                                        Background="{DynamicResource Inset}">
+                        <Grid>
+                            <TextBlock x:Name="Symbol" Text="{Binding Symbol}" FontFamily="{DynamicResource Icons}"
+                                       FontSize="16" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"
+                                       Visibility="Collapsed"/>
+                            <Image x:Name="Picture" Source="{Binding Icon}" Width="22" Height="22"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Grid>
+                    </local:SmoothBorder>
+                    <StackPanel x:Name="Label" Grid.Column="1" Width="210" Margin="12,0,16,0" VerticalAlignment="Center"
+                                Background="Transparent" ToolTip="{Binding Name}">
+                        <TextBlock x:Name="Title" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="Note" Text="{Binding Detail}" Style="{DynamicResource Detail}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <!-- The slider takes the width that is left; the minimum matters where the host sizes to content. -->
+                    <Slider x:Name="Volume" Grid.Column="2" Maximum="100" SmallChange="1" LargeChange="10" MinWidth="90"
+                            Value="{Binding Volume}" VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="MixerApp"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Volume for {0}'}"/>
+                    <TextBlock x:Name="Level" Grid.Column="3" Text="{Binding Volume, StringFormat={}{0:0}%}" Width="44"
+                               TextAlignment="Right" Margin="10,0,6,0"/>
+                    <Button x:Name="Mute" Grid.Column="4" Style="{DynamicResource Glyph}" Content="&#xE767;"
+                            Click="MuteClick" ToolTip="Mute" AutomationProperties.AutomationId="MixerAppMute"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Mute {0}'}"/>
+                </Grid>
+            </local:SmoothBorder>
+            <DataTemplate.Triggers>
+                <!-- No picture: show the placeholder symbol instead. -->
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                    <Setter TargetName="Symbol" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Picture" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Muted}" Value="True">
+                    <Setter TargetName="Mute" Property="Content" Value="&#xE74F;"/>
+                    <Setter TargetName="Mute" Property="ToolTip" Value="Unmute"/>
+                    <Setter TargetName="Mute" Property="AutomationProperties.Name"
+                            Value="{Binding Name, StringFormat='Unmute {0}'}"/>
+                    <Setter TargetName="Volume" Property="Opacity" Value=".45"/>
+                    <Setter TargetName="Level" Property="Foreground" Value="{DynamicResource Muted}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Active}" Value="False">
+                    <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource Muted}"/>
+                </DataTrigger>
+                <!-- The output device is drawn as a card, a little larger, with its slider in line with the apps'. -->
+                <DataTrigger Binding="{Binding IsMaster}" Value="True">
+                    <Setter TargetName="Box" Property="Radius" Value="22"/>
+                    <Setter TargetName="Box" Property="Padding" Value="14"/>
+                    <Setter TargetName="Box" Property="Margin" Value="0"/>
+                    <Setter TargetName="Tile" Property="Width" Value="44"/>
+                    <Setter TargetName="Tile" Property="Height" Value="44"/>
+                    <Setter TargetName="Tile" Property="Radius" Value="12"/>
+                    <Setter TargetName="Label" Property="Width" Value="202"/>
+                    <Setter TargetName="Symbol" Property="FontSize" Value="19"/>
+                    <Setter TargetName="Symbol" Property="Foreground" Value="{DynamicResource Ink}"/>
+                    <Setter TargetName="Title" Property="FontSize" Value="15"/>
+                    <Setter TargetName="Volume" Property="AutomationProperties.AutomationId" Value="MixerMaster"/>
+                    <Setter TargetName="Mute" Property="AutomationProperties.AutomationId" Value="MixerMasterMute"/>
+                </DataTrigger>
+                <!-- The compact view: no boxes, no second line, everything smaller. It comes last so it wins. -->
+                <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=local:MixerPanel}}"
+                             Value="True">
+                    <Setter TargetName="Box" Property="Background" Value="Transparent"/>
+                    <Setter TargetName="Box" Property="Padding" Value="0"/>
+                    <Setter TargetName="Box" Property="Margin" Value="0,1"/>
+                    <Setter TargetName="Tile" Property="Background" Value="Transparent"/>
+                    <Setter TargetName="Tile" Property="Width" Value="28"/>
+                    <Setter TargetName="Tile" Property="Height" Value="28"/>
+                    <Setter TargetName="Picture" Property="Width" Value="20"/>
+                    <Setter TargetName="Picture" Property="Height" Value="20"/>
+                    <Setter TargetName="Symbol" Property="FontSize" Value="15"/>
+                    <Setter TargetName="Label" Property="Width" Value="116"/>
+                    <Setter TargetName="Label" Property="Margin" Value="8,0,10,0"/>
+                    <Setter TargetName="Title" Property="FontSize" Value="13"/>
+                    <Setter TargetName="Note" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Level" Property="Width" Value="38"/>
+                    <Setter TargetName="Level" Property="Margin" Value="6,0,2,0"/>
+                    <Setter TargetName="Level" Property="FontSize" Value="12.5"/>
+                    <Setter TargetName="Mute" Property="Width" Value="30"/>
+                    <Setter TargetName="Mute" Property="Height" Value="30"/>
+                    <Setter TargetName="Mute" Property="FontSize" Value="13"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Shown when there is nothing to play through: a card on the page, plain text in the compact view. -->
+        <Style x:Key="Notice" TargetType="local:SmoothBorder" BasedOn="{StaticResource Card}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=local:MixerPanel}}"
+                             Value="True">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Padding" Value="4,6"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- Everything starts hidden; the first reading from Windows decides what to show. -->
+    <StackPanel>
+        <ContentControl x:Name="Master" ContentTemplate="{StaticResource MixerLine}" Focusable="False"
+                        Visibility="Collapsed"/>
+        <local:SmoothBorder x:Name="NoDevice" Style="{StaticResource Notice}" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="No sound output" FontSize="15" FontWeight="SemiBold"/>
+                <TextBlock x:Name="NoDeviceHint" Style="{DynamicResource Detail}" Margin="0,4,0,0"
+                           Text="Connect speakers or headphones and they will show up here."/>
+            </StackPanel>
+        </local:SmoothBorder>
+        <TextBlock x:Name="AppsTitle" Text="Apps" Style="{DynamicResource Section}" Margin="4,24,0,12"
+                   Visibility="Collapsed"/>
+        <Border x:Name="Divider" Height="1" Background="{DynamicResource Line}" Margin="0,7" Visibility="Collapsed"/>
+        <ItemsControl x:Name="Apps" ItemTemplate="{StaticResource MixerLine}" Focusable="False"/>
+        <TextBlock x:Name="NoApps" Style="{DynamicResource Detail}" Margin="4,4,0,2" Visibility="Collapsed"
+                   Text="No app is playing sound right now."/>
+        <TextBlock x:Name="Help" Style="{DynamicResource Detail}" Margin="4,8,0,0" Visibility="Collapsed"
+                   Text="An app's volume is a share of the output volume. Apps show up here once they start playing sound."/>
+    </StackPanel>
+</UserControl>

@@ -70,7 +70,9 @@
                     <Button x:Name="WidgetToggle" DockPanel.Dock="Bottom" Click="ToggleWidgetClick" Margin="0,10,0,0"
                             Background="Transparent" HorizontalContentAlignment="Left" Foreground="{DynamicResource Muted}"
                             AutomationProperties.AutomationId="WidgetToggle"/>
-                    <StackPanel x:Name="Navigation" DockPanel.Dock="Top" ToggleButton.Checked="PageChecked">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel>
+                    <StackPanel x:Name="Navigation" ToggleButton.Checked="PageChecked">
                         <RadioButton Content="Search" Tag="&#xE721;" CommandParameter="SearchPanel" Style="{StaticResource Navigation}"
                                      AutomationProperties.AutomationId="NavSearch"/>
                         <RadioButton Content="Downloads" Tag="&#xE896;" CommandParameter="LibraryPanel" Style="{StaticResource Navigation}"
@@ -78,20 +80,26 @@
                         <RadioButton Content="Playlists" Tag="&#xE8F1;" CommandParameter="PlaylistPanel" Style="{StaticResource Navigation}"
                                      AutomationProperties.AutomationId="NavPlaylists"/>
                         <RadioButton Content="Scores" Tag="&#xE9D9;" CommandParameter="SportsPanel" Style="{StaticResource Navigation}"
-                                     Margin="0,16,0,2" AutomationProperties.AutomationId="NavScores"/>
+                                     Margin="0,10,0,2" AutomationProperties.AutomationId="NavScores"/>
                         <RadioButton Content="Clock &amp; timer" Tag="&#xE823;" CommandParameter="TimerPanel" Style="{StaticResource Navigation}"
                                      AutomationProperties.AutomationId="NavTimer"/>
+                        <RadioButton Content="Reminders" Tag="&#xEA8F;" CommandParameter="ReminderPanel" Style="{StaticResource Navigation}"
+                                     AutomationProperties.AutomationId="NavReminders"/>
+                        <RadioButton Content="Clipboard" Tag="&#xE77F;" CommandParameter="ClipboardPanel" Style="{StaticResource Navigation}"
+                                     AutomationProperties.AutomationId="NavClipboard"/>
+                        <RadioButton Content="Sound mixer" Tag="&#xE9E9;" CommandParameter="MixerPanel" Style="{StaticResource Navigation}"
+                                     AutomationProperties.AutomationId="NavMixer"/>
                         <RadioButton Content="Settings" Tag="&#xE713;" CommandParameter="SettingsPanel" Style="{StaticResource Navigation}"
                                      AutomationProperties.AutomationId="NavSettings"/>
                     </StackPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="14,22,2,6">
+                    <DockPanel Margin="14,22,2,6">
                         <Button DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="&#xE710;" Width="30" Height="30"
                                 FontSize="12" ToolTip="New playlist" Click="NewPlaylistClick"
                                 AutomationProperties.Name="New playlist" AutomationProperties.AutomationId="SidebarNewPlaylist"/>
                         <TextBlock Text="YOUR PLAYLISTS" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
                     </DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-                        <StackPanel x:Name="PlaylistLinks"/>
+                    <StackPanel x:Name="PlaylistLinks"/>
+                    </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
             </local:SmoothBorder>
@@ -121,6 +129,9 @@
                         <local:Playlists x:Name="Lists" Tag="PlaylistPanel" Visibility="Collapsed"/>
                         <local:ScoresPanel x:Name="Sports" Tag="SportsPanel" Visibility="Collapsed"/>
                         <local:TimePanel x:Name="ClockTools" Tag="TimerPanel" Visibility="Collapsed"/>
+                        <local:RemindersPanel Tag="ReminderPanel" Visibility="Collapsed"/>
+                        <local:ClipboardPanel Tag="ClipboardPanel" Visibility="Collapsed"/>
+                        <local:MixerPanel Tag="MixerPanel" Visibility="Collapsed"/>
 
                         <StackPanel Tag="SettingsPanel" Visibility="Collapsed" MaxWidth="760" HorizontalAlignment="Left">
                             <local:SmoothBorder Style="{StaticResource Card}">
@@ -196,6 +207,41 @@
                                               Click="ShowWidgetClick" AutomationProperties.AutomationId="SettingsWidget"/>
                                     <CheckBox x:Name="AutoStart" Content="Start the widget when Windows starts" Margin="0,14,0,0"
                                               Click="AutoStartClick" AutomationProperties.AutomationId="SettingsAutoStart"/>
+                                    <DockPanel Margin="0,16,0,0">
+                                        <StackPanel x:Name="Styles" DockPanel.Dock="Right" Orientation="Horizontal" ToggleButton.Checked="StyleChecked">
+                                            <RadioButton Content="Card" Tag="Card" Style="{StaticResource Chip}" GroupName="WidgetStyle"
+                                                         AutomationProperties.AutomationId="SettingsStyleCard"/>
+                                            <RadioButton Content="Notch" Tag="Notch" Style="{StaticResource Chip}" GroupName="WidgetStyle"
+                                                         Margin="0" AutomationProperties.AutomationId="SettingsStyleNotch"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="Style"/>
+                                            <TextBlock Style="{StaticResource Detail}" Margin="0,3,0,0"
+                                                       Text="A card on the desktop, or a notch at the top of the screen that opens when you point at it."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel x:Name="NotchRow" Margin="0,16,0,0">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" ButtonBase.Click="NotchShowsClick">
+                                            <CheckBox x:Name="NotchMusic" Content="Music" AutomationProperties.AutomationId="SettingsNotchMusic"/>
+                                            <CheckBox x:Name="NotchTimer" Content="Timer" Margin="18,0,0,0"
+                                                      AutomationProperties.AutomationId="SettingsNotchTimer"/>
+                                            <CheckBox x:Name="NotchScores" Content="Scores" Margin="18,0,0,0"
+                                                      AutomationProperties.AutomationId="SettingsNotchScores"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="The notch shows"/>
+                                            <TextBlock Style="{StaticResource Detail}" Margin="0,3,0,0" Text="Whichever of these started last."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel x:Name="NotchGlassRow" Margin="0,16,0,0">
+                                        <Slider x:Name="NotchGlass" DockPanel.Dock="Right" Width="220" Minimum=".2" Maximum="1"
+                                                LargeChange=".1" SmallChange=".05" AutomationProperties.Name="Notch background strength"
+                                                AutomationProperties.AutomationId="SettingsNotchGlass"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Notch background strength"/>
+                                            <TextBlock Style="{StaticResource Detail}" Margin="0,3,0,0" Text="Lower is more see-through."/>
+                                        </StackPanel>
+                                    </DockPanel>
                                     <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
                                     <DockPanel>
                                         <StackPanel x:Name="Views" DockPanel.Dock="Right" Orientation="Horizontal" ToggleButton.Checked="ViewChecked">
@@ -206,7 +252,7 @@
                                             <RadioButton Content="Scores only" Tag="Scores" Style="{StaticResource Chip}" GroupName="View"
                                                          Margin="0" AutomationProperties.AutomationId="SettingsViewScores"/>
                                         </StackPanel>
-                                        <TextBlock Text="Shows"/>
+                                        <TextBlock Text="The card shows"/>
                                     </DockPanel>
                                     <DockPanel Margin="0,16,0,0">
                                         <TextBlock x:Name="ScaleLabel" DockPanel.Dock="Right" Style="{StaticResource Detail}" MinWidth="44"
@@ -219,11 +265,12 @@
                                     <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
                                     <DockPanel>
                                         <StackPanel x:Name="Scenes" DockPanel.Dock="Right" Orientation="Horizontal" ToggleButton.Checked="SceneChecked" ButtonBase.Click="SceneClick">
-                                            <RadioButton Content="Cover" Style="{StaticResource Chip}" GroupName="Scene"/>
-                                            <RadioButton Content="Vinyl" Style="{StaticResource Chip}" GroupName="Scene"/>
-                                            <RadioButton Content="Buddy" Style="{StaticResource Chip}" GroupName="Scene"/>
-                                            <RadioButton Content="Clip" Style="{StaticResource Chip}" GroupName="Scene" Margin="0"
-                                                         ToolTip="A looping video of your own"/>
+                                            <RadioButton Content="Cover" Tag="Cover" Style="{StaticResource Chip}" GroupName="Scene"/>
+                                            <RadioButton Content="Vinyl" Tag="Vinyl" Style="{StaticResource Chip}" GroupName="Scene"/>
+                                            <RadioButton Content="Chibi" Tag="Buddy" Style="{StaticResource Chip}" GroupName="Scene"
+                                                         ToolTip="A little character with headphones who moves to the music"/>
+                                            <RadioButton Content="My own" Tag="Clip" Style="{StaticResource Chip}" GroupName="Scene" Margin="0"
+                                                         ToolTip="Your own animated GIF or looping video. Click again to choose another."/>
                                         </StackPanel>
                                         <TextBlock Text="Artwork"/>
                                     </DockPanel>

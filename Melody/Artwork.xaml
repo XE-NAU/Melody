@@ -28,7 +28,7 @@
             </DoubleAnimation>
         </Storyboard>
     </UserControl.Resources>
-    <Grid Background="#251E20" ClipToBounds="True">
+    <Grid x:Name="Backing" Background="#251E20" ClipToBounds="True">
         <Viewbox Stretch="UniformToFill">
             <Grid Width="320" Height="320">
                 <Canvas x:Name="Vinyl">

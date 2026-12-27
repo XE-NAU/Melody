@@ -1,0 +1,277 @@
+<Window x:Class="Melody.Notch" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Melody"
+        Title="Melody notch" SizeToContent="WidthAndHeight" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        FontFamily="{StaticResource Text}" FontSize="13" UseLayoutRounding="True" Foreground="{DynamicResource Ink}"
+        Loaded="NotchLoaded" Closing="NotchClosing" Deactivated="NotchDeactivated" PreviewKeyDown="NotchKeyDown"
+        MouseEnter="PointerEntered" MouseLeave="PointerLeft">
+    <Window.Resources>
+        <!-- The notch is black in both themes, so everything inside it uses this dark palette. -->
+        <SolidColorBrush x:Key="Surface" Color="#000000"/>
+        <SolidColorBrush x:Key="Rail" Color="#15181A"/>
+        <SolidColorBrush x:Key="Inset" Color="#24282C"/>
+        <SolidColorBrush x:Key="Line" Color="#2E3338"/>
+        <SolidColorBrush x:Key="Ink" Color="#F3F5F4"/>
+        <SolidColorBrush x:Key="Muted" Color="#A3ABA9"/>
+        <SolidColorBrush x:Key="Accent" Color="#7FE3B2"/>
+        <SolidColorBrush x:Key="OnAccent" Color="#0C2A1F"/>
+        <Style x:Key="Round" TargetType="Button" BasedOn="{StaticResource Primary}">
+            <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{TemplateBinding Background}"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Opacity" Value=".86"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value=".65"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Tab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Margin" Value="0,0,2,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <local:SmoothBorder x:Name="Shape" Radius="12" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </local:SmoothBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Shape" Property="Stroke" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Shape" Property="StrokeThickness" Value="1.5"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Shape" Property="Background" Value="{DynamicResource Inset}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Plain" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.LayoutTransform>
+            <ScaleTransform x:Name="Zoom"/>
+        </Grid.LayoutTransform>
+        <!-- The top of the box is pushed above the screen edge, so only the bottom corners are round. -->
+        <local:SmoothBorder x:Name="Shell" Radius="18" Margin="0,-30,0,0" Padding="0,30,0,0"
+                            ButtonBase.Click="Touched" ToggleButton.Checked="Touched">
+            <local:SmoothBorder.Background>
+                <SolidColorBrush x:Name="GlassBrush" Color="#000000"/>
+            </local:SmoothBorder.Background>
+            <local:SmoothBorder.ContextMenu>
+                <ContextMenu Opened="MenuOpened">
+                    <MenuItem Header="Open Melody" Click="OpenClick"/>
+                    <Separator/>
+                    <MenuItem x:Name="PinItem" Header="Keep above other windows" Click="PinClick"/>
+                    <MenuItem Header="Switch to the card widget" Click="CardClick"/>
+                    <MenuItem Header="Hide notch" Click="HideClick"/>
+                    <Separator/>
+                    <MenuItem Header="Quit Melody" Click="QuitClick"/>
+                </ContextMenu>
+            </local:SmoothBorder.ContextMenu>
+            <Grid>
+                <Button x:Name="Pill" Style="{StaticResource Plain}" Click="PillClick" AutomationProperties.AutomationId="NotchPill"
+                        AutomationProperties.Name="Melody notch">
+                    <Grid Height="36" MinWidth="300" Margin="14,0">
+                        <DockPanel x:Name="PillClock">
+                            <TextBlock x:Name="PillTime" DockPanel.Dock="Right" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Path x:Name="LogoMark" Stroke="{DynamicResource Accent}" StrokeThickness="2.4" StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" Data="M2,7 L2,11 M7,3 L7,15 M12,5 L12,13 M17,8 L17,10" VerticalAlignment="Center"/>
+                                <local:SmoothBorder x:Name="LogoBox" Width="20" Height="20" Radius="6" ClipContent="True" Visibility="Collapsed">
+                                    <Image x:Name="LogoImage" Stretch="UniformToFill"/>
+                                </local:SmoothBorder>
+                                <TextBlock x:Name="PillDate" Margin="10,0,0,0" Foreground="{DynamicResource Muted}"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel x:Name="PillMusic" Visibility="Collapsed">
+                            <local:SmoothBorder DockPanel.Dock="Left" Width="28" Height="28" Radius="8" ClipContent="True"
+                                                Background="{DynamicResource Inset}">
+                                <Grid>
+                                    <Image x:Name="PillCover" Height="28" Stretch="UniformToFill" HorizontalAlignment="Center"/>
+                                    <local:Artwork x:Name="PillArt" Visibility="Collapsed"/>
+                                </Grid>
+                            </local:SmoothBorder>
+                            <local:SoundBars x:Name="PillBars" DockPanel.Dock="Right" Margin="14,0,2,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PillTitle" Margin="10,0,0,0" FontWeight="SemiBold" MaxWidth="260"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <DockPanel x:Name="PillTimer" Visibility="Collapsed">
+                            <TextBlock x:Name="PillCountdown" DockPanel.Dock="Right" FontSize="14" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE916;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="{DynamicResource Accent}"/>
+                                <TextBlock x:Name="PillTimerNote" Text="Timer" Margin="10,0,0,0" Foreground="{DynamicResource Muted}"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <Grid x:Name="PillScore" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <local:ScoreLogo x:Name="PillHomeLogo" Width="20" Height="20"/>
+                                <TextBlock x:Name="PillHome" Margin="8,0,0,0" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                            </StackPanel>
+                            <Ellipse x:Name="PillDot" Grid.Column="1" Width="6" Height="6" Margin="12,1,12,0" Fill="{DynamicResource Muted}"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock x:Name="PillAway" Margin="0,0,8,0" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                                <local:ScoreLogo x:Name="PillAwayLogo" Width="20" Height="20"/>
+                            </StackPanel>
+                        </Grid>
+                        <DockPanel x:Name="PillReminder" Visibility="Collapsed">
+                            <TextBlock DockPanel.Dock="Left" Text="&#xEA8F;" FontFamily="{StaticResource Icons}" FontSize="14"
+                                       Foreground="{DynamicResource Accent}"/>
+                            <TextBlock x:Name="PillMessage" Margin="10,0,0,0" FontWeight="SemiBold" MaxWidth="300"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                    </Grid>
+                </Button>
+
+                <StackPanel x:Name="Panel" Width="404" Margin="12,6,12,12" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="&#xE8A7;" Width="34" Height="34" FontSize="13"
+                                Click="OpenClick" ToolTip="Open this in Melody" AutomationProperties.Name="Open Melody"
+                                AutomationProperties.AutomationId="NotchOpen"/>
+                        <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Width="34" Height="34" FontSize="13"
+                                Click="PinClick" AutomationProperties.AutomationId="NotchPin"/>
+                        <TextBlock x:Name="PanelTime" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"
+                                   Typography.NumeralAlignment="Tabular"/>
+                        <StackPanel x:Name="Tabs" Orientation="Horizontal" ToggleButton.Checked="TabChecked">
+                            <RadioButton Style="{StaticResource Tab}" Content="&#xE8D6;" Tag="MusicTab" ToolTip="Music"
+                                         AutomationProperties.Name="Music" AutomationProperties.AutomationId="NotchTabMusic"/>
+                            <RadioButton Style="{StaticResource Tab}" Content="&#xE916;" Tag="TimerTab" ToolTip="Timer"
+                                         AutomationProperties.Name="Timer" AutomationProperties.AutomationId="NotchTabTimer"/>
+                            <RadioButton Style="{StaticResource Tab}" Content="&#xE9D9;" Tag="ScoreTab" ToolTip="Scores"
+                                         AutomationProperties.Name="Scores" AutomationProperties.AutomationId="NotchTabScores"/>
+                            <RadioButton Style="{StaticResource Tab}" Content="&#xEA8F;" Tag="ReminderTab" ToolTip="Reminders"
+                                         AutomationProperties.Name="Reminders" AutomationProperties.AutomationId="NotchTabReminders"/>
+                            <RadioButton Style="{StaticResource Tab}" Content="&#xE77F;" Tag="ClipboardTab" ToolTip="Clipboard"
+                                         AutomationProperties.Name="Clipboard" AutomationProperties.AutomationId="NotchTabClipboard"/>
+                            <RadioButton Style="{StaticResource Tab}" Content="&#xE9E9;" Tag="MixerTab" ToolTip="Sound mixer"
+                                         AutomationProperties.Name="Sound mixer" AutomationProperties.AutomationId="NotchTabMixer"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Grid x:Name="Views">
+                        <DockPanel x:Name="MusicTab">
+                            <local:SmoothBorder DockPanel.Dock="Left" Width="84" Height="84" Radius="20" ClipContent="True"
+                                                Background="{DynamicResource Inset}" Margin="0,0,14,0">
+                                <Grid>
+                                    <Grid x:Name="CoverHost">
+                                        <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource Icons}" FontSize="24"
+                                                   HorizontalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                                        <Image x:Name="Cover" Height="84" Stretch="UniformToFill" HorizontalAlignment="Center"/>
+                                    </Grid>
+                                    <local:Artwork x:Name="Art" Visibility="Collapsed"/>
+                                </Grid>
+                            </local:SmoothBorder>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="TitleLine" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           AutomationProperties.AutomationId="NotchTitle"/>
+                                <TextBlock x:Name="ArtistLine" Margin="0,2,0,8" Foreground="{DynamicResource Muted}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="Previous" Style="{StaticResource Glyph}" Content="&#xE892;" ToolTip="Previous"
+                                            AutomationProperties.Name="Previous"/>
+                                    <Button x:Name="Play" Style="{StaticResource Round}" FontSize="15" Width="40" Height="40" Margin="8,0"
+                                            Content="&#xE768;" AutomationProperties.Name="Play or pause"
+                                            AutomationProperties.AutomationId="NotchPlay"/>
+                                    <Button x:Name="Next" Style="{StaticResource Glyph}" Content="&#xE893;" ToolTip="Next"
+                                            AutomationProperties.Name="Next"/>
+                                    <Button x:Name="Loop" Style="{StaticResource Glyph}" Content="&#xE8EE;" Margin="4,0,0,0"
+                                            AutomationProperties.Name="Repeat"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <StackPanel x:Name="TimerTab" Visibility="Collapsed">
+                            <TextBlock x:Name="TimerBig" FontSize="38" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       Typography.NumeralAlignment="Tabular" AutomationProperties.AutomationId="NotchTimerText"/>
+                            <TextBlock x:Name="TimerNote" Style="{StaticResource Detail}" HorizontalAlignment="Center" Margin="0,2,0,12"/>
+                            <WrapPanel x:Name="TimerPresets" HorizontalAlignment="Center" ButtonBase.Click="PresetClick">
+                                <WrapPanel.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Margin" Value="3"/>
+                                        <Setter Property="Padding" Value="9,7"/>
+                                    </Style>
+                                </WrapPanel.Resources>
+                                <Button Content="5 min" Tag="5" AutomationProperties.AutomationId="NotchTimer5"/>
+                                <Button Content="10 min" Tag="10"/>
+                                <Button Content="15 min" Tag="15"/>
+                                <Button Content="25 min" Tag="25"/>
+                                <Button Content="45 min" Tag="45"/>
+                                <Button Content="1 hour" Tag="60"/>
+                            </WrapPanel>
+                            <StackPanel x:Name="TimerActions" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed">
+                                <Button x:Name="TimerToggle" Style="{StaticResource Primary}" Content="Pause" MinWidth="110"
+                                        Click="TimerToggleClick" AutomationProperties.AutomationId="NotchTimerToggle"/>
+                                <Button Content="Cancel" Margin="8,0,0,0" MinWidth="90" Click="TimerCancelClick"
+                                        AutomationProperties.AutomationId="NotchTimerCancel"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="ScoreTab" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button x:Name="Voice" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Margin="6,0,0,0"
+                                        Content="&#xE74F;" AutomationProperties.AutomationId="NotchVoice"/>
+                                <Button Style="{StaticResource Row}" Padding="10,8" Background="{DynamicResource Rail}" Click="ScoreClick"
+                                        AutomationProperties.Name="Scores" AutomationProperties.AutomationId="NotchScore">
+                                    <local:ScoreCardView x:Name="ScoreView"/>
+                                </Button>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Detail}" Margin="4,8,0,0" Text="Click the card for the next match."/>
+                        </StackPanel>
+
+                        <ScrollViewer x:Name="ReminderTab" MaxHeight="330" VerticalScrollBarVisibility="Auto" Focusable="False"
+                                      Visibility="Collapsed">
+                            <local:RemindersPanel Compact="True"/>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="ClipboardTab" MaxHeight="330" VerticalScrollBarVisibility="Auto" Focusable="False"
+                                      Visibility="Collapsed">
+                            <local:ClipboardPanel Compact="True"/>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="MixerTab" MaxHeight="330" VerticalScrollBarVisibility="Auto" Focusable="False"
+                                      Visibility="Collapsed">
+                            <local:MixerPanel Compact="True"/>
+                        </ScrollViewer>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </local:SmoothBorder>
+    </Grid>
+</Window>

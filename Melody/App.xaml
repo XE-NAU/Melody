@@ -148,7 +148,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <local:SmoothBorder x:Name="Shape" Radius="14" Background="Transparent" Padding="14,11">
+                        <local:SmoothBorder x:Name="Shape" Radius="14" Background="Transparent" Padding="14,9">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="17" Width="32"/>
                                 <ContentPresenter VerticalAlignment="Center"/>

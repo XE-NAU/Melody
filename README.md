@@ -4,7 +4,7 @@ Melody is a Windows music player with a translucent desktop widget. Search for a
 
 ## Versions
 
-**v6.0** lets you use your own pictures for the app logo, the window background and the widget background. **v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
+**v7.0** adds the notch (a second widget style at the top of the screen), a clipboard history, a sound mixer and reminders. **v6.0** lets you use your own pictures for the app logo, the window background and the widget background. **v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
 
 ## Getting started
 
@@ -58,7 +58,32 @@ Choose what the widget shows in **Settings**: everything, music, or scores only.
 
 Closing the Melody window does not stop the music. Melody stays in the system tray beside the clock: click the icon to open it, right-click for play/pause, next, the widget and **Quit Melody**. Quit is also at the bottom of the sidebar.
 
-**Settings** has the download folder, dark or light theme, and the widget options: show or hide, start with Windows, what it shows, size, artwork style (cover, vinyl, buddy or your own looping clip) and background strength.
+**Settings** has the download folder, dark or light theme, and the widget options: show or hide, start with Windows, card or notch, what it shows, size, artwork style (cover, vinyl, chibi, or your own GIF or looping video) and background strength.
+
+## The notch
+
+The widget has two styles; choose one in **Settings**, or from the widget's right-click menu.
+
+- **Card** is the desktop widget described above.
+- **Notch** is a small see-through pill at the top centre of the screen. It shows what is going on: the song while music plays (with bars that bounce to show it is playing), the countdown while a timer runs, the score while a followed match is live, and the date and time otherwise. When several are going on, the one that started last is shown. Switches in Settings choose which of music, timer and scores may appear, and a slider sets how see-through the pill is.
+
+Rest the pointer on the notch (or click it) and it opens into a panel with a tab for each feature: music controls, timer (start, pause, cancel), scores, reminders, clipboard and the sound mixer. The button at the top right opens the matching page in Melody. Move the pointer away and it closes.
+
+The pin button in the panel (also in the notch's right-click menu) chooses where the notch sits: pinned, it stays above other windows; unpinned, it sits behind them and shows on the desktop. Either way it stays in view when you show the desktop. A pinned notch steps aside while a full-screen video, game or presentation is showing. The size slider in Settings scales it too.
+
+The **Artwork** setting applies to the notch as well as the card: the song's cover, a spinning record, **Chibi** (a little character with headphones who moves to the music), or **My own**, which shows an animated GIF or looping video you choose and moves while music plays.
+
+## Reminders
+
+Add a short message and when it should appear: after some minutes or at a time of day, once or repeating. When it is due, Melody shows a small alert with a chime, with **Done** and **Snooze 10 min**; on the notch the message also takes over the pill for a moment. An alert nobody answers closes after two minutes, and a one-time reminder then comes back ten minutes later rather than being lost. Reminders are kept with your settings.
+
+## Clipboard
+
+Melody keeps a list of the text you copy in any app; click an entry to copy it again. Pin entries you want to keep. Unpinned history is forgotten when Melody quits unless you turn on **Keep history after closing Melody**. Text that password managers mark as private is not recorded, and you can switch the history off.
+
+## Sound mixer
+
+The master volume and mute for your speakers or headphones, and a volume slider and mute button for each app that is making sound, as in the Windows volume mixer.
 
 ## Your own logo and backgrounds
 

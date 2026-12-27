@@ -21,6 +21,12 @@ internal sealed class Settings
     public bool WidgetVisible { get; set; } = true;
     public double WidgetOpacity { get; set; } = 0.84;
     public string WidgetView { get; set; } = "Full";
+    public string WidgetStyle { get; set; } = "Card";
+    public bool NotchMusic { get; set; } = true;
+    public bool NotchTimer { get; set; } = true;
+    public bool NotchScores { get; set; } = true;
+    public bool NotchOnTop { get; set; } = true;
+    public double NotchOpacity { get; set; } = 0.62;
     public double WidgetScale { get; set; } = 1;
     public double WindowPictureStrength { get; set; } = 0.35;
     public bool TrayHintShown { get; set; }
@@ -32,6 +38,8 @@ internal sealed class Settings
     public RepeatMode Repeat { get; set; }
     public bool Shuffle { get; set; }
     public ScorePreferences Scores { get; set; } = new();
+    public ReminderPreferences Reminders { get; set; } = new();
+    public ClipboardPreferences Clipboard { get; set; } = new();
     public PlaylistCollection Playlists { get; set; } = new();
 
     // Only read, to carry songs kept in version 3 into a playlist. It is never written back.
@@ -50,6 +58,10 @@ internal sealed class Settings
         settings.Scores ??= new();
         settings.Scores.Following ??= [];
         settings.Playlists ??= new();
+        settings.Reminders ??= new();
+        settings.Clipboard ??= new();
+        if (settings.WidgetStyle is not ("Card" or "Notch")) settings.WidgetStyle = "Card";
+        settings.NotchOpacity = double.IsFinite(settings.NotchOpacity) ? Math.Clamp(settings.NotchOpacity, .2, 1) : .62;
         settings.KeepEarlierSongs();
         settings.WidgetOpacity = Math.Clamp(settings.WidgetOpacity, .45, 1);
         settings.WidgetScale = double.IsFinite(settings.WidgetScale) ? Math.Clamp(settings.WidgetScale, .6, 1.5) : 1;

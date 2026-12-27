@@ -51,6 +51,14 @@ public partial class TimePanel : UserControl
         Refresh(now);
     }
 
+    // Started from the notch, where there are no fields to fill in.
+    internal void StartFor(TimeSpan duration)
+    {
+        if (duration > TimeSpan.Zero && duration < TimeSpan.FromHours(100)) StartTimer(duration);
+    }
+
+    internal void CancelTimer() => CancelClick(this, new RoutedEventArgs());
+
     private void Refresh(DateTimeOffset now)
     {
         var duration = _timer.Duration;
@@ -184,7 +192,7 @@ public partial class TimePanel : UserControl
         var now = DateTimeOffset.Now;
         _timer.Start(duration, now);
         Refresh(now);
-        Toggle.Focus();
+        if (IsVisible) Toggle.Focus();
     }
 
     private void ToggleClick(object sender, RoutedEventArgs e) => ToggleTimer();

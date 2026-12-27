@@ -22,6 +22,8 @@ internal static class Program
         CheckQueue();
         CheckCountdown(now);
         CheckScores();
+        CheckNotch();
+        CheckTools();
         CheckShapes();
         if (args.Contains("--catalog")) CheckLiveCatalog().GetAwaiter().GetResult();
         if (args.Contains("--scores")) CheckLiveScores().GetAwaiter().GetResult();
@@ -93,13 +95,15 @@ internal static class Program
 
             var state = new Settings
             {
-                DownloadFolder = @"C:\Music\Melody", WidgetView = "Scores", WidgetScale = .7, Volume = .4, Repeat = RepeatMode.One, Shuffle = true
+                DownloadFolder = @"C:\Music\Melody", WidgetView = "Scores", WidgetScale = .7, Volume = .4, Repeat = RepeatMode.One, Shuffle = true,
+                WidgetStyle = "Notch", NotchTimer = false, NotchOnTop = false, NotchOpacity = .4
             };
             state.Scores.Following.Add(new("team", "Soccer", "359", "Arsenal", null, "eng.1"));
             state.Scores.Commentary = true;
             File.WriteAllText(newFile, JsonSerializer.Serialize(state));
             var loaded = Load();
-            Check(loaded is { DownloadFolder: @"C:\Music\Melody", WidgetView: "Scores", WidgetScale: .7, Volume: .4, Repeat: RepeatMode.One, Shuffle: true } &&
+            Check(loaded is { DownloadFolder: @"C:\Music\Melody", WidgetView: "Scores", WidgetScale: .7, Volume: .4, Repeat: RepeatMode.One, Shuffle: true,
+                      WidgetStyle: "Notch", NotchTimer: false, NotchMusic: true, NotchScores: true, NotchOnTop: false, NotchOpacity: .4 } &&
                   loaded.Scores.Commentary && loaded.Scores.Following.Single() is { Id: "359", Name: "Arsenal", League: "eng.1" },
                 "New settings did not survive a restart or the old file took priority");
         }
@@ -333,6 +337,118 @@ internal static class Program
               !ScoreBoard.Valid(new("player", "Soccer", "1", "Someone", null, null)) && !ScoreBoard.Valid(null), "Follow rules");
         Check(ScoreCatalog.SoccerLeagues.Length >= 20 && ScoreCatalog.CricketLeagues.Length >= 10, "Built-in competitions");
         Console.WriteLine("Score parsing and follow rules passed.");
+    }
+
+    private static void CheckNotch()
+    {
+        NotchKind[] none = [], musicThenTimer = [NotchKind.Timer, NotchKind.Music], scoreLast = [NotchKind.Score, NotchKind.Timer, NotchKind.Music];
+        Check(Notch.Choose(none, false, false, false, false, false) == NotchKind.Clock, "An idle notch should show the clock");
+        Check(Notch.Choose(musicThenTimer, true, true, false, true, false) == NotchKind.Timer, "The newest activity should win");
+        Check(Notch.Choose(musicThenTimer, true, false, false, true, false) == NotchKind.Music, "A finished timer should give way to the song");
+        Check(Notch.Choose(scoreLast, true, true, true, true, true) == NotchKind.Score, "A live match that started last should show");
+        Check(Notch.Choose(scoreLast, true, true, false, true, true) == NotchKind.Timer, "A switched-off kind must not show");
+        Check(Notch.Choose(scoreLast, false, false, false, true, true) == NotchKind.Music &&
+              Notch.Choose(scoreLast, false, false, false, false, true) == NotchKind.Score, "Paused song, then an upcoming match");
+        Console.WriteLine("Notch choice passed.");
+    }
+
+    private static void CheckTools()
+    {
+        var time = new DateTimeOffset(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
+        var clips = new List<ClipboardEntry>();
+        Check(ClipboardRules.Add(clips, "one", time) && ClipboardRules.Add(clips, "two", time.AddSeconds(1)), "Copied text was not kept");
+        ClipboardRules.Add(clips, "one", time.AddSeconds(2));
+        Check(clips.Count == 2 && ClipboardRules.Ordered(clips)[0].Text == "one", "Copying the same text again should move it up, not repeat it");
+        Check(!ClipboardRules.Add(clips, "   ", time) && !ClipboardRules.Accepts(new string('x', ClipboardRules.TextLimit + 1)),
+            "Blank or huge text was kept");
+        for (int i = 0; i < 50; i++) ClipboardRules.Add(clips, $"clip {i}", time.AddMinutes(i + 1));
+        Check(clips.Count == ClipboardRules.HistoryLimit, "The clipboard history grew past its limit");
+        clips.Add(new ClipboardEntry { Text = "kept", Copied = time, Pinned = true });
+        Check(ClipboardRules.Saved(clips, false).Single().Text == "kept" && ClipboardRules.Saved(clips, true).Count == clips.Count,
+            "Only pinned text may be saved unless history is kept");
+        Check(ClipboardRules.Clean(null, false).Count == 0 && ClipboardRules.Clean([null, new ClipboardEntry { Text = "" }], true).Count == 0,
+            "Broken clipboard settings were not cleaned");
+
+        var next = ReminderRules.NextSlot(time.AddHours(-5), 30, time);
+        Check(next > time && next <= time.AddMinutes(30), "A repeating reminder must skip missed slots without a burst");
+        var reminders = new List<Reminder>
+        {
+            new() { Message = "Water", Next = time.AddMinutes(-1) }, new() { Message = "  ", Next = time },
+            new() { Message = "Later", Next = time.AddHours(1) }, new() { Message = "Off", Next = time.AddMinutes(-5), Enabled = false }
+        };
+        ReminderRules.CleanUp(reminders, time);
+        Check(reminders.Count == 3 && reminders.All(reminder => reminder.Message.Trim().Length > 0), "A blank reminder was kept");
+        Check(ReminderRules.Due(reminders, time).Single().Message == "Water", "Only the enabled, overdue reminder is due");
+        Check(ReminderRules.TryMinutes("45", out int minutes) && minutes == 45 && !ReminderRules.TryMinutes("0", out _) &&
+              !ReminderRules.TryMinutes("2000", out _), "Reminder minutes rules");
+
+        var state = new Settings();
+        state.Reminders.Items.Add(new Reminder { Message = "Stretch", Next = time, RepeatMinutes = 60 });
+        state.Clipboard.Remember = true;
+        state.Clipboard.Items.Add(new ClipboardEntry { Text = "kept", Copied = time, Pinned = true });
+        var loaded = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(state))!;
+        Check(loaded.Reminders.Items.Single() is { Message: "Stretch", RepeatMinutes: 60 } saved && saved.Next == time &&
+              loaded.Clipboard is { Remember: true } && loaded.Clipboard.Items.Single() is { Text: "kept", Pinned: true },
+            "Reminders or pinned clipboard text did not survive a restart");
+        Check(AudioMixer.Snapshot() != null && !AudioMixer.SetAppVolume("no such app", 50), "The sound mixer must answer without failing");
+
+        // A two-step GIF where the second step only repaints one corner, as real GIFs do.
+        var gif = Path.Combine(Path.GetTempPath(), $"melody-check-{Guid.NewGuid():N}.gif");
+        try
+        {
+            // Written by hand, byte by byte, because the built-in GIF writer cannot say what happens between steps.
+            static byte[] Gif(params (int Left, int Top, int Size, byte Colour, int After, int Delay)[] steps)
+            {
+                var bytes = new List<byte>("GIF89a"u8.ToArray()) { 8, 0, 8, 0, 0x91, 0, 0 };
+                bytes.AddRange([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+                foreach (var step in steps)
+                {
+                    bytes.AddRange([0x21, 0xF9, 4, (byte)(step.After << 2), (byte)step.Delay, 0, 0, 0]);
+                    bytes.AddRange([0x2C, (byte)step.Left, 0, (byte)step.Top, 0, (byte)step.Size, 0, (byte)step.Size, 0, 0, 2]);
+                    var data = new List<byte>();
+                    int bits = 0, count = 0;
+                    void Emit(int code)
+                    {
+                        bits |= code << count;
+                        for (count += 3; count >= 8; count -= 8, bits >>= 8) data.Add((byte)bits);
+                    }
+                    for (int i = 0; i < step.Size * step.Size; i++)
+                    {
+                        if (i % 2 == 0) Emit(4);
+                        Emit(step.Colour);
+                    }
+                    Emit(5);
+                    if (count > 0) data.Add((byte)bits);
+                    bytes.Add((byte)data.Count);
+                    bytes.AddRange(data);
+                    bytes.Add(0);
+                }
+                bytes.Add(0x3B);
+                return bytes.ToArray();
+            }
+            static byte Alpha(System.Windows.Media.Imaging.BitmapSource picture, int x, int y)
+            {
+                var pixel = new byte[4];
+                picture.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                return pixel[3];
+            }
+            // The first step fills the picture and asks to be wiped afterwards; the second asks to stay; the third sits in a corner.
+            File.WriteAllBytes(gif, Gif((0, 0, 8, 1, 2, 5), (0, 0, 4, 2, 1, 0), (6, 6, 2, 3, 0, 20)));
+            var frames = GifFrames.LoadAsync(gif).GetAwaiter().GetResult();
+            Check(frames is { Pictures.Count: 3 } && frames.Pictures.All(picture => picture is { PixelWidth: 8, PixelHeight: 8 }),
+                "An animated GIF was not read as full pictures");
+            Check(frames!.Delays.Select(delay => (int)delay.TotalMilliseconds).SequenceEqual([50, 100, 200]), "GIF step timing");
+            Check(Alpha(frames.Pictures[0], 7, 7) == 255 && Alpha(frames.Pictures[1], 7, 7) == 0 && Alpha(frames.Pictures[1], 1, 1) == 255 &&
+                  Alpha(frames.Pictures[2], 1, 1) == 255 && Alpha(frames.Pictures[2], 7, 7) == 255 && Alpha(frames.Pictures[2], 5, 5) == 0,
+                "A GIF step was not cleared, kept or placed as the file asks");
+            Check(GifFrames.LoadAsync(Path.Combine(Path.GetTempPath(), "melody-no-such.gif")).GetAwaiter().GetResult() == null,
+                "A missing GIF must be reported, not thrown");
+        }
+        finally
+        {
+            File.Delete(gif);
+        }
+        Console.WriteLine("Clipboard, reminder and mixer rules passed.");
     }
 
     private static void CheckShapes()
