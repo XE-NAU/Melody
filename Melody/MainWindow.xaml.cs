@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Library.Use(() => settings.DownloadFolder ?? AudioEngine.DefaultFolder);
         widget = new Widget(this, settings, Save);
-        notch = new Notch(this, settings, Save);
+        notch = new Notch(this, settings);
 
         player.FindFile = track => Library.Playable(track.Id);
         player.Repeat = settings.Repeat;
@@ -719,6 +719,7 @@ public partial class MainWindow : Window
     {
         settings.WidgetView = view;
         ApplyAppearance();
+        UpdateScoreWatch();
         Save();
     }
 
@@ -786,9 +787,7 @@ public partial class MainWindow : Window
         foreach (RadioButton chip in Scenes.Children) chip.IsChecked = (string)chip.Tag == settings.Scene;
         foreach (RadioButton chip in Views.Children) chip.IsChecked = (string)chip.Tag == settings.WidgetView;
         foreach (RadioButton chip in Styles.Children) chip.IsChecked = (string)chip.Tag == settings.WidgetStyle;
-        NotchMusic.IsChecked = settings.NotchMusic;
-        NotchTimer.IsChecked = settings.NotchTimer;
-        NotchScores.IsChecked = settings.NotchScores;
+        foreach (RadioButton chip in NotchFocus.Children) chip.IsChecked = (string)chip.Tag == settings.NotchFocus;
         NotchRow.Visibility = NotchGlassRow.Visibility = settings.WidgetStyle == "Notch" ? Visibility.Visible : Visibility.Collapsed;
         ScaleLabel.Text = $"{settings.WidgetScale:P0}";
         applying = false;
@@ -824,10 +823,15 @@ public partial class MainWindow : Window
         string name = asNotch ? "notch" : "desktop widget";
         WidgetToggle.Content = visible ? $"Hide {name}" : $"Show {name}";
         tray.Update(player.Current?.Title, player.Playing, visible);
+        UpdateScoreWatch();
         if (!persist) return;
         settings.WidgetVisible = visible;
         Save();
     }
+
+    // Tells the scores whether a score card is on screen, so match details are only fetched while someone can see them.
+    internal void UpdateScoreWatch() => Sports.SetWatched(widgetShown &&
+        (settings.WidgetStyle == "Notch" ? notch.IsVisible : settings.WidgetView != "Music"));
 
     internal void SetWidgetStyle(string style)
     {
@@ -841,11 +845,22 @@ public partial class MainWindow : Window
         if (!applying && IsInitialized && e.OriginalSource is RadioButton { Tag: string style }) SetWidgetStyle(style);
     }
 
-    private void NotchShowsClick(object sender, RoutedEventArgs e)
+    // What the notch's pill shows: "Auto" for whatever started last, or always "Music", "Timer" or "Score".
+    internal void SetNotchFocus(string focus)
     {
-        settings.NotchMusic = NotchMusic.IsChecked == true;
-        settings.NotchTimer = NotchTimer.IsChecked == true;
-        settings.NotchScores = NotchScores.IsChecked == true;
+        settings.NotchFocus = focus;
+        ApplyAppearance();
+        Save();
+    }
+
+    private void NotchFocusChecked(object sender, RoutedEventArgs e)
+    {
+        if (!applying && IsInitialized && e.OriginalSource is RadioButton { Tag: string focus }) SetNotchFocus(focus);
+    }
+
+    internal void SetNotchAbove(bool above)
+    {
+        settings.NotchAbove = above;
         notch.ApplyAppearance();
         Save();
     }

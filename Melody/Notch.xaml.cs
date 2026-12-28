@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -25,17 +25,17 @@ public partial class Notch : Window
     private const uint KeepAsIs = 0x13;
     private readonly Settings settings;
     private readonly MainWindow home;
-    private readonly Action save;
     private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly DispatcherTimer leave = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer settle = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly List<NotchKind> started = [];
     private ForegroundWatch? watch;
     private ScoreCard? card, liveCard;
     private NotchKind current;
     private DateTime liveSeen, reminderUntil;
-    private bool wanted, desktopFront, raised, expanded, playing, hasTrack, timing, scoring;
-    private int away;
+    private bool wanted, desktopFront, raised, expanded, pinnedOpen, choosing, playing, hasTrack, timing, scoring;
+    private int away, covered;
     private string? shownId;
 
     internal event Action<int>? TimerRequested;
@@ -43,13 +43,15 @@ public partial class Notch : Window
     internal event Action? TimerCancelRequested;
     internal event Action<string>? ArtFailed;
 
-    internal Notch(MainWindow home, Settings settings, Action save)
+    internal Notch(MainWindow home, Settings settings)
     {
         this.home = home;
         this.settings = settings;
-        this.save = save;
         InitializeComponent();
-        ScoreView.Show(null);
+        WindowTools.HideFromSwitcher(this);
+        Board.Show(null);
+        Board.NextRequested += () => home.Sports.NextCard();
+        Board.PreviousRequested += () => home.Sports.PreviousCard();
         ShowCommentary(false);
         ShowClock("", null, false);
         Art.Failed += message => ArtFailed?.Invoke(message);
@@ -66,19 +68,29 @@ public partial class Notch : Window
             if (Busy()) leave.Start();
             else Collapse();
         };
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            if (!desktopFront || !IsVisible) return;
+            raised = true;
+            SetWindowPos(Handle, -1, 0, 0, 0, 0, KeepAsIs);
+        };
         watchdog.Tick += (_, _) => Watch();
         SizeChanged += (_, _) => Place();
         Closed += (_, _) =>
         {
             watchdog.Stop();
+            settle.Stop();
             watch?.Dispose();
         };
     }
 
-    // Picks what the pill shows. The newest thing that started wins while it is still going on; otherwise the pill
-    // falls back to a paused song, then to a match that is not live, then to the clock.
-    internal static NotchKind Choose(IReadOnlyList<NotchKind> newestFirst, bool music, bool timer, bool score, bool track, bool match)
+    // Picks what the pill shows. A kind the owner chose wins whenever it has something to show. Otherwise the newest
+    // thing that started wins while it is still going on, then a paused song, then a match that is not live, then the clock.
+    internal static NotchKind Choose(IReadOnlyList<NotchKind> newestFirst, NotchKind? focus,
+        bool music, bool timer, bool score, bool track, bool match)
     {
+        if (focus == NotchKind.Music && track || focus == NotchKind.Timer && timer || focus == NotchKind.Score && match) return focus.Value;
         foreach (var kind in newestFirst)
             if (kind == NotchKind.Music ? music : kind == NotchKind.Timer ? timer : kind == NotchKind.Score && score) return kind;
         return track ? NotchKind.Music : match ? NotchKind.Score : NotchKind.Clock;
@@ -96,7 +108,7 @@ public partial class Notch : Window
         else
         {
             watchdog.Stop();
-            Collapse();
+            Collapse(force: true);
             Hide();
         }
     }
@@ -104,7 +116,8 @@ public partial class Notch : Window
     private void Reveal()
     {
         Show();
-        if (!settings.NotchOnTop && !raised) Lower();
+        if (!settings.NotchAbove && !raised) Lower();
+        HoldScores();
     }
 
     internal void ApplyAppearance()
@@ -118,6 +131,8 @@ public partial class Notch : Window
             Art.SetScene(settings.Scene, settings.Clip);
             PillArt.SetScene(settings.Scene, settings.Clip);
         }
+        Topmost = settings.NotchAbove;
+        if (!settings.NotchAbove && IsVisible && !raised) Lower();
         ApplyPin();
         ApplyGlass();
         Render();
@@ -129,14 +144,10 @@ public partial class Notch : Window
 
     private void ApplyPin()
     {
-        bool top = settings.NotchOnTop;
-        Topmost = top;
-        PinButton.Content = top ? "\uE77A" : "\uE718";
-        PinButton.ToolTip = top ? "Pinned above other windows. Click to send it behind them."
-            : "Behind other windows. Click to pin it above them.";
-        AutomationProperties.SetName(PinButton, top ? "Unpin: send behind other windows" : "Pin above other windows");
-        PinButton.SetResourceReference(ForegroundProperty, top ? "Accent" : "Ink");
-        if (!top && IsVisible && !raised) Lower();
+        PinButton.Content = pinnedOpen ? "\uE77A" : "\uE718";
+        PinButton.ToolTip = pinnedOpen ? "The panel stays open. Click to let it close by itself." : "Keep this panel open";
+        AutomationProperties.SetName(PinButton, pinnedOpen ? "Unpin: let the panel close by itself" : "Pin: keep the panel open");
+        PinButton.SetResourceReference(ForegroundProperty, pinnedOpen ? "Accent" : "Ink");
     }
 
     internal void ShowLogo(ImageSource? logo)
@@ -154,6 +165,7 @@ public partial class Notch : Window
         hasTrack = track != null;
         bool sounding = isPlaying && hasTrack;
         PillBars.SetPlaying(sounding);
+        ScoreBars.SetPlaying(sounding);
         Art.SetPlaying(sounding);
         PillArt.SetPlaying(sounding);
         Mark(NotchKind.Music, ref playing, sounding);
@@ -168,7 +180,7 @@ public partial class Notch : Window
 
     internal void ShowClock(string time, string? countdown, bool paused)
     {
-        PillTime.Text = PanelTime.Text = time.Length > 5 ? time[..5] : time;
+        PillTime.Text = time.Length > 5 ? time[..5] : time;
         PillDate.Text = DateTime.Now.ToString("ddd d MMM");
         Mark(NotchKind.Timer, ref timing, countdown != null);
         string left = countdown?.Replace("Paused ", "") ?? "";
@@ -186,7 +198,7 @@ public partial class Notch : Window
     internal void ShowScore(ScoreCard? match)
     {
         card = match;
-        ScoreView.Show(match);
+        Board.Show(match);
         if (match is { Live: true })
         {
             liveCard = match;
@@ -197,10 +209,10 @@ public partial class Notch : Window
 
     internal void ShowCommentary(bool on)
     {
-        Voice.Content = on ? "\uE767" : "\uE74F";
-        Voice.ToolTip = on ? "Spoken score updates are on. Click to mute." : "Spoken score updates are muted. Click to hear them.";
+        VoiceIcon.Text = on ? "\uE767" : "\uE74F";
+        VoiceText.Text = on ? "Spoken score updates are on. Click to mute." : "Spoken score updates are off. Click to hear them.";
         AutomationProperties.SetName(Voice, on ? "Mute spoken score updates" : "Speak score updates");
-        Voice.SetResourceReference(ForegroundProperty, on ? "Accent" : "Muted");
+        VoiceIcon.SetResourceReference(ForegroundProperty, on ? "Accent" : "Muted");
     }
 
     // A reminder that has just gone off takes over the pill for a short while.
@@ -229,8 +241,11 @@ public partial class Notch : Window
         bool live = card is { Live: true } || (liveCard != null && now - liveSeen < Hold);
         if (!live) liveCard = null;
         Mark(NotchKind.Score, ref scoring, live);
-        current = Choose(started, settings.NotchMusic && playing, settings.NotchTimer && timing, settings.NotchScores && scoring,
-            settings.NotchMusic && hasTrack, settings.NotchScores && card != null);
+        NotchKind? focus = settings.NotchFocus switch
+        {
+            "Music" => NotchKind.Music, "Timer" => NotchKind.Timer, "Score" => NotchKind.Score, _ => null
+        };
+        current = Choose(started, focus, playing, timing, scoring, hasTrack, card != null);
 
         bool reminding = now < reminderUntil;
         PillReminder.Visibility = Visible(reminding);
@@ -238,6 +253,7 @@ public partial class Notch : Window
         PillMusic.Visibility = Visible(!reminding && current == NotchKind.Music);
         PillTimer.Visibility = Visible(!reminding && current == NotchKind.Timer);
         PillScore.Visibility = Visible(!reminding && current == NotchKind.Score);
+        ScoreBars.Visibility = Visible(playing);
         if (current != NotchKind.Score || (card is { Live: true } ? card : liveCard ?? card) is not { } shown) return;
         PillHomeLogo.Logo = shown.HomeLogo;
         PillHomeLogo.Label = shown.HomeName;
@@ -265,19 +281,19 @@ public partial class Notch : Window
         watch.Changed += ForegroundChanged;
     }
 
-    // Showing the desktop (Win+D, or a three-finger swipe down) must not put the notch away. A pinned notch stays
-    // above everything; an unpinned one steps in front only while the desktop is showing.
+    // Normally the notch stays above everything, including while the desktop is shown (Win+D, or a three-finger
+    // swipe down). Set to sit behind other windows, it steps in front only once the desktop has really come up:
+    // switching windows flashes the desktop for a moment, and the notch must not flicker in and out for that.
     private void ForegroundChanged(nint window, bool desktop)
     {
         desktopFront = desktop;
         if (!IsVisible || window == Handle) return;
-        if (desktop || settings.NotchOnTop)
+        if (settings.NotchAbove) SetWindowPos(Handle, -1, 0, 0, 0, 0, KeepAsIs);
+        else if (desktop) settle.Start();
+        else
         {
-            raised = desktop && !settings.NotchOnTop;
-            SetWindowPos(Handle, -1, 0, 0, 0, 0, KeepAsIs);
-        }
-        else if (raised)
-        {
+            settle.Stop();
+            if (!raised) return;
             raised = false;
             SetWindowPos(Handle, -2, 0, 0, 0, 0, KeepAsIs);
             Lower();
@@ -287,9 +303,6 @@ public partial class Notch : Window
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint window, nint after, int x, int y, int cx, int cy, uint flags);
 
-    [DllImport("shell32.dll")]
-    private static extern int SHQueryUserNotificationState(out int state);
-
     private nint Handle => new WindowInteropHelper(this).Handle;
 
     private void Lower() => SetWindowPos(Handle, 1, 0, 0, 0, 0, KeepAsIs);
@@ -298,13 +311,19 @@ public partial class Notch : Window
     // when it was opened by a click and nobody is using it.
     private void Watch()
     {
-        bool fullScreen = !desktopFront && SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
-        if (fullScreen && IsVisible)
+        // Two looks in a row, so a passing moment (switching windows, a screen flash) never hides the notch.
+        covered = !desktopFront && WindowTools.FullScreenInFront(Handle) ? covered + 1 : 0;
+        if (covered >= 2 && IsVisible)
         {
-            Collapse();
             Hide();
+            home.Sports.Hold(false);
+            home.UpdateScoreWatch();
         }
-        else if (!fullScreen && wanted && !IsVisible) Reveal();
+        else if (covered == 0 && wanted && !IsVisible)
+        {
+            Reveal();
+            home.UpdateScoreWatch();
+        }
 
         if (!expanded || Busy()) away = 0;
         else if (++away >= 4) Collapse();
@@ -322,22 +341,37 @@ public partial class Notch : Window
         Panel.Visibility = Visibility.Visible;
         string tab = DateTime.UtcNow < reminderUntil ? "ReminderTab"
             : current == NotchKind.Timer ? "TimerTab" : current == NotchKind.Score ? "ScoreTab" : "MusicTab";
+        // Opening the panel on a tab is not the same as the owner choosing that tab.
+        choosing = true;
         foreach (RadioButton button in Tabs.Children) button.IsChecked = (string)button.Tag == tab;
+        choosing = false;
         reminderUntil = default;
         ApplyGlass();
+        HoldScores();
         Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
     }
 
-    private void Collapse()
+    // A pinned panel only closes when it is unpinned, the notch is hidden, or Escape is pressed.
+    private void Collapse(bool force = false)
     {
-        if (!expanded) return;
+        if (!expanded || (pinnedOpen && !force)) return;
         expanded = false;
+        if (pinnedOpen)
+        {
+            pinnedOpen = false;
+            ApplyPin();
+        }
         Panel.Visibility = Visibility.Collapsed;
         Pill.Visibility = Visibility.Visible;
         if (IsKeyboardFocusWithin) Keyboard.ClearFocus();
         ApplyGlass();
+        HoldScores();
         Render();
     }
+
+    // While the score board is being read, it stays on the same match instead of moving on by itself.
+    private void HoldScores() =>
+        home.Sports.Hold(expanded && Tabs.Children.OfType<RadioButton>().Any(tab => tab.IsChecked == true && (string)tab.Tag == "ScoreTab"));
 
     private void PointerEntered(object sender, MouseEventArgs e)
     {
@@ -357,20 +391,36 @@ public partial class Notch : Window
     private void NotchDeactivated(object? sender, EventArgs e)
     {
         if (!IsMouseOver) Collapse();
-        if (!settings.NotchOnTop && !raised && IsVisible) Lower();
+        if (!settings.NotchAbove && !raised && IsVisible) Lower();
     }
 
     private void NotchKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
-        Collapse();
+        Collapse(force: true);
     }
 
+    // The tab the owner picks is also what the pill shows after the panel closes: leave on Scores and the score
+    // stays up while music plays.
     private void TabChecked(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not RadioButton { Tag: string tab }) return;
         foreach (FrameworkElement view in Views.Children) view.Visibility = Visible(view.Name == tab);
+        HoldScores();
+        if (!choosing) Choose(tab);
+    }
+
+    // Clicking a tab counts as choosing it even when the panel had already opened on that tab.
+    private void TabClicked(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is RadioButton { Tag: string tab }) Choose(tab);
+    }
+
+    private void Choose(string tab)
+    {
+        string? focus = tab switch { "MusicTab" => "Music", "TimerTab" => "Timer", "ScoreTab" => "Score", _ => null };
+        if (focus != null && focus != settings.NotchFocus) home.SetNotchFocus(focus);
     }
 
     private void PresetClick(object sender, RoutedEventArgs e)
@@ -381,12 +431,6 @@ public partial class Notch : Window
 
     private void TimerToggleClick(object sender, RoutedEventArgs e) => TimerToggleRequested?.Invoke();
     private void TimerCancelClick(object sender, RoutedEventArgs e) => TimerCancelRequested?.Invoke();
-
-    private void ScoreClick(object sender, RoutedEventArgs e)
-    {
-        if (settings.Scores.Enabled && settings.Scores.Following.Count > 0) home.Sports.NextCard();
-        else home.OpenApp("SportsPanel");
-    }
 
     // Opens the page in Melody that matches the tab being looked at.
     private void OpenClick(object sender, RoutedEventArgs e)
@@ -404,13 +448,20 @@ public partial class Notch : Window
         });
     }
 
-    private void MenuOpened(object sender, RoutedEventArgs e) => PinItem.IsChecked = settings.NotchOnTop;
+    private void MenuOpened(object sender, RoutedEventArgs e)
+    {
+        foreach (var item in new[] { FocusAuto, FocusMusic, FocusTimer, FocusScore })
+            item.IsChecked = (string)item.Tag == settings.NotchFocus;
+        AboveItem.IsChecked = settings.NotchAbove;
+    }
+
+    private void FocusClick(object sender, RoutedEventArgs e) => home.SetNotchFocus((string)((MenuItem)sender).Tag);
+    private void AboveClick(object sender, RoutedEventArgs e) => home.SetNotchAbove(!settings.NotchAbove);
 
     private void PinClick(object sender, RoutedEventArgs e)
     {
-        settings.NotchOnTop = !settings.NotchOnTop;
+        pinnedOpen = !pinnedOpen;
         ApplyPin();
-        save();
     }
 
     private void CardClick(object sender, RoutedEventArgs e) => home.SetWidgetStyle("Card");

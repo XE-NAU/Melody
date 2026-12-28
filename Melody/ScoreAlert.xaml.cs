@@ -15,6 +15,7 @@ public partial class ScoreAlert : Window
     private ScoreAlert(ScoreCard card, int slot)
     {
         InitializeComponent();
+        WindowTools.HideFromSwitcher(this);
         this.slot = slot;
         League.Text = card.League;
         HomeLogo.Logo = card.HomeLogo;

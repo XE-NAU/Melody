@@ -25,6 +25,7 @@ public partial class Widget : Window
         this.settings = settings;
         this.save = save;
         InitializeComponent();
+        WindowTools.HideFromSwitcher(this);
         UpdatePin();
         ScoreView.Show(null);
         ShowCommentary(false);

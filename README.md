@@ -4,7 +4,7 @@ Melody is a Windows music player with a translucent desktop widget. Search for a
 
 ## Versions
 
-**v7.0** adds the notch (a second widget style at the top of the screen), a clipboard history, a sound mixer and reminders. **v6.0** lets you use your own pictures for the app logo, the window background and the widget background. **v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
+**v8.0** keeps the notch in view and out of Alt+Tab, lets you choose what it shows, and adds a detailed score board. **v7.0** adds the notch (a second widget style at the top of the screen), a clipboard history, a sound mixer and reminders. **v6.0** lets you use your own pictures for the app logo, the window background and the widget background. **v5.0** makes downloads manual, with a delete button for saved songs; keeps Melody running in the system tray when its window is closed; keeps the widget in view when you show the desktop; adds a resizable widget with a small scores-only view; and adds spoken score updates. **v4.0** was the move to audio-only playback with Melody's own design. Songs saved or queued in version 3 are moved into a playlist called "Saved songs". Commit each tested update with a descriptive message and push it to `main`. Use annotated tags matching the version in [Melody.csproj](./Melody/Melody.csproj), pushing each release commit and its tag together.
 
 ## Getting started
 
@@ -44,6 +44,8 @@ Create playlists with the **+** on any song or from the sidebar. Reorder, rename
 
 Search for a football or cricket team or competition and follow it. Melody shows live, upcoming and finished matches for what you follow, with team logos, puts the current score on the widget, and shows an alert with a sound when a followed match starts. Data comes from ESPN's public feeds.
 
+The notch's Scores tab is a full score board for one match at a time, with arrows to step through the matches you follow (it stays on the match you are reading instead of moving on by itself). It shows the competition, stage and venue; the state (the minute, or the innings and overs, or the start time and how long until then, or the result); both teams with full names; and the detail. For football that is the scorers with minutes, red cards, the half-time score, possession, shots and corners, or each side's recent form before kick-off. For cricket it is every innings, the two batters with runs and balls, the bowler's figures, the run rate, the target and required rate in a chase, the last wicket and the balls of the current over. The small card on the desktop widget carries the most useful of these on its third line.
+
 Turn on **Spoken commentary** to hear updates for followed live matches while you work: in cricket each ball with the batter and bowler and the score after every over, in football kick-off, goals, red cards, half-time and full-time. The speaker button on the widget mutes and unmutes it. Melody words these updates itself from the match data.
 
 ## Clock and timer
@@ -65,11 +67,13 @@ Closing the Melody window does not stop the music. Melody stays in the system tr
 The widget has two styles; choose one in **Settings**, or from the widget's right-click menu.
 
 - **Card** is the desktop widget described above.
-- **Notch** is a small see-through pill at the top centre of the screen. It shows what is going on: the song while music plays (with bars that bounce to show it is playing), the countdown while a timer runs, the score while a followed match is live, and the date and time otherwise. When several are going on, the one that started last is shown. Switches in Settings choose which of music, timer and scores may appear, and a slider sets how see-through the pill is.
+- **Notch** is a small see-through pill at the top centre of the screen. It shows what is going on: the song while music plays (with bars that bounce to show it is playing), the countdown while a timer runs, the score while a followed match is live, and the date and time otherwise. When several are going on, the one that started last is shown, unless you choose otherwise (see below). A slider in Settings sets how see-through the pill is.
 
-Rest the pointer on the notch (or click it) and it opens into a panel with a tab for each feature: music controls, timer (start, pause, cancel), scores, reminders, clipboard and the sound mixer. The button at the top right opens the matching page in Melody. Move the pointer away and it closes.
+Rest the pointer on the notch (or click it) and it opens into a panel with a tab for each feature: music controls, timer (start, pause, cancel), scores, reminders, clipboard and the sound mixer. The button at the top right opens the matching page in Melody. Move the pointer away and it closes; the pin button beside it keeps the panel open until you unpin it or press Esc.
 
-The pin button in the panel (also in the notch's right-click menu) chooses where the notch sits: pinned, it stays above other windows; unpinned, it sits behind them and shows on the desktop. Either way it stays in view when you show the desktop. A pinned notch steps aside while a full-screen video, game or presentation is showing. The size slider in Settings scales it too.
+**Choosing what the pill shows.** The tab you pick in the panel (Music, Timer or Scores) is what the pill shows after it closes, so leave on Scores and the live score stays up while music plays, with small bars beside it to show the song is still going. If the kind you chose has nothing to show, the pill falls back to whatever started last. The same choice, including **Automatic**, is in Settings and in the notch's right-click menu.
+
+The notch stays above other windows and in view when you show the desktop, and it is not listed in Alt+Tab. It steps aside while a full-screen video, game or presentation is showing. If you would rather have it behind your windows, on the desktop, turn off **Keep above other windows** in its right-click menu. The size slider in Settings scales it too.
 
 The **Artwork** setting applies to the notch as well as the card: the song's cover, a spinning record, **Chibi** (a little character with headphones who moves to the music), or **My own**, which shows an animated GIF or looping video you choose and moves while music plays.
 

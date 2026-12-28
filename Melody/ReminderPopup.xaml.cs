@@ -12,6 +12,7 @@ public partial class ReminderPopup : Window
     internal ReminderPopup(Reminder reminder, int slot)
     {
         InitializeComponent();
+        WindowTools.HideFromSwitcher(this);
         Reminder = reminder;
         Slot = slot;
         Message.Text = reminder.Message;

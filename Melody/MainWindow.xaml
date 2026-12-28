@@ -221,16 +221,22 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel x:Name="NotchRow" Margin="0,16,0,0">
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" ButtonBase.Click="NotchShowsClick">
-                                            <CheckBox x:Name="NotchMusic" Content="Music" AutomationProperties.AutomationId="SettingsNotchMusic"/>
-                                            <CheckBox x:Name="NotchTimer" Content="Timer" Margin="18,0,0,0"
-                                                      AutomationProperties.AutomationId="SettingsNotchTimer"/>
-                                            <CheckBox x:Name="NotchScores" Content="Scores" Margin="18,0,0,0"
-                                                      AutomationProperties.AutomationId="SettingsNotchScores"/>
+                                        <StackPanel x:Name="NotchFocus" DockPanel.Dock="Right" Orientation="Horizontal"
+                                                    ToggleButton.Checked="NotchFocusChecked">
+                                            <RadioButton Content="Automatic" Tag="Auto" Style="{StaticResource Chip}" GroupName="NotchFocus"
+                                                         ToolTip="Whatever started last: a song, a timer or a live match"
+                                                         AutomationProperties.AutomationId="SettingsNotchAuto"/>
+                                            <RadioButton Content="Music" Tag="Music" Style="{StaticResource Chip}" GroupName="NotchFocus"
+                                                         AutomationProperties.AutomationId="SettingsNotchMusic"/>
+                                            <RadioButton Content="Timer" Tag="Timer" Style="{StaticResource Chip}" GroupName="NotchFocus"
+                                                         AutomationProperties.AutomationId="SettingsNotchTimer"/>
+                                            <RadioButton Content="Scores" Tag="Score" Style="{StaticResource Chip}" GroupName="NotchFocus"
+                                                         Margin="0" AutomationProperties.AutomationId="SettingsNotchScores"/>
                                         </StackPanel>
                                         <StackPanel>
                                             <TextBlock Text="The notch shows"/>
-                                            <TextBlock Style="{StaticResource Detail}" Margin="0,3,0,0" Text="Whichever of these started last."/>
+                                            <TextBlock Style="{StaticResource Detail}" Margin="0,3,0,0"
+                                                       Text="Also set by the tab you leave the notch on."/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel x:Name="NotchGlassRow" Margin="0,16,0,0">

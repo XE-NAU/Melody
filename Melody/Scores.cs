@@ -17,19 +17,34 @@ internal sealed class ScorePreferences
 // Kind is "team" or "league"; Sport is "Soccer" or "Cricket"; League is the ESPN league slug or id when known.
 internal sealed record ScoreFollow(string Kind, string Sport, string Id, string Name, string? Logo, string? League);
 
-// Detail is an optional third line: the batters and bowler in cricket, the last scorer in football.
+// One match as the widgets show it. Detail is the third line of the small card: the single most useful fact.
+// Position and Count say where the card stands among the cards being rotated ("2 of 5").
+// Facts holds everything else that is known about the match, for the large score board.
 internal sealed record ScoreCard(string Sport, string League, string HomeName, string? HomeLogo, string HomeScore,
-    string AwayName, string? AwayLogo, string AwayScore, string Status, bool Live, string Detail = "");
+    string AwayName, string? AwayLogo, string AwayScore, string Status, bool Live, string Detail = "",
+    int Position = 0, int Count = 0, ScoreFacts? Facts = null);
 
 // Score is the main figure ("2" or "161/3"); Note is the cricket detail in brackets ("18.3/20 ov, target 157").
 internal sealed record ScoreSide(string Id, string Name, string Short, string? Logo, string Score, string Note,
-    bool Winner = false);
+    bool Winner = false)
+{
+    public IReadOnlyList<ScoreInnings> Innings { get; init; } = [];     // cricket: every innings this side has batted
+    public bool Batting { get; init; }                                  // cricket: this side is batting now
+    public IReadOnlyList<ScorePlay> Plays { get; init; } = [];          // football: its goals and its red cards
+    public string Form { get; init; } = "";                             // football: last results, newest first ("WWDLW")
+}
 
 // State is ESPN's "pre", "in" or "post". LeagueId is a slug for football ("eng.1") and a number for cricket ("8048").
 // Scorer is the last goal in football ("N. Jackson 16'").
 internal sealed record ScoreMatch(string Id, string Sport, string LeagueId, string League, DateTimeOffset Start,
     string State, ScoreSide Home, ScoreSide Away, string Detail, string Summary, string Scorer = "")
 {
+    public string Stage { get; init; } = "";                            // "2nd T20I", "League Phase", "Round of 16"
+    public string Venue { get; init; } = "";                            // "Santiago Bernabéu, Madrid"
+    public string Session { get; init; } = "";                          // cricket: "Day 3 · Session 2"
+    public string Award { get; init; } = "";                            // cricket: the player of the match
+    public IReadOnlyList<ScoreStat> Stats { get; init; } = [];          // football: possession, shots, corners
+
     public bool Live => State == "in";
 
     public bool Involves(ScoreFollow follow) => follow.Sport == Sport &&
@@ -51,9 +66,11 @@ internal sealed record ScoreMatch(string Id, string Sport, string LeagueId, stri
         }
     }
 
-    // The card for the widget. A detail passed in (the batters and bowler from the live feed) replaces the last scorer.
-    public ScoreCard ToCard(string detail = "") => new(Sport, League, Home.Short, Home.Logo, CardScore(Home),
-        Away.Short, Away.Logo, CardScore(Away), Status, Live, detail == "" ? Scorer : detail);
+    // The card for the widgets. The crease (who is batting and bowling) and the toss come from ScoreDetails when known.
+    // A detail passed in replaces the third line that would otherwise be chosen.
+    public ScoreCard ToCard(string detail = "", ScoreCrease? crease = null, string toss = "", int position = 0, int count = 0) =>
+        new(Sport, League, Home.Short, Home.Logo, CardScore(Home), Away.Short, Away.Logo, CardScore(Away), Status, Live,
+            detail == "" ? ScoreText.Line(this, crease) : detail, position, count, ScoreText.Facts(this, crease, toss));
 
     private static string CardScore(ScoreSide side) =>
         side.Note == "" ? side.Score : $"{side.Score} ({side.Note.Split(',')[0].Trim()})";
@@ -69,6 +86,14 @@ internal sealed record ScoreUpdate(List<ScoreMatch> Matches, bool Failed);
 // The rules for what is shown, in what order, and when to alert. No network or UI here.
 internal static class ScoreBoard
 {
+    // Why there is no match to show. The panel sets it before it sends an empty card, and the widgets show it as their hint.
+    internal static string Empty { get; set; } = "Follow teams in Scores";
+
+    internal static string Nothing(bool enabled, int following, bool loading = false) =>
+        !enabled ? "Live scores are turned off"
+        : following == 0 ? "Follow teams in Scores"
+        : loading ? "Loading your matches" : "No matches right now for the teams you follow";
+
     internal static string Key(ScoreFollow follow) => $"{follow.Kind}|{follow.Sport}|{follow.Id}";
 
     // Ids end up inside request addresses, so only plain ESPN ids and slugs are accepted.
@@ -130,6 +155,21 @@ internal static class ScoreFeed
         MaxResponseContentBufferSize = 16 * 1024 * 1024
     };
     private static readonly SemaphoreSlim Gate = new(12);
+    private static readonly TimeSpan Reuse = TimeSpan.FromSeconds(10);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, byte[] Bytes)> Recent = new();
+
+    // Like GetAsync, but a reply that arrived in the last few seconds is used again, so the spoken commentary
+    // and the score board never ask for the same page twice in a row.
+    internal static async Task<byte[]?> GetRecentAsync(string address, CancellationToken cancellation)
+    {
+        var now = DateTime.UtcNow;
+        if (Recent.TryGetValue(address, out var kept) && now - kept.At < Reuse) return kept.Bytes;
+        var bytes = await GetAsync(address, cancellation).ConfigureAwait(false);
+        if (bytes is null) return null;
+        foreach (var old in Recent.Where(pair => now - pair.Value.At > Reuse).ToList()) Recent.TryRemove(old.Key, out _);
+        Recent[address] = (now, bytes);
+        return bytes;
+    }
 
     // Returns null when the request fails, times out or is cancelled.
     internal static async Task<byte[]?> GetAsync(string address, CancellationToken cancellation)
@@ -165,17 +205,20 @@ internal static class ScoreFeed
         return replies.SelectMany(reply => reply is null ? [] : ParseSearch(reply)).ToList();
     }
 
-    // Reads a football scoreboard, a football team schedule, the cricket score panel or a cricket league scoreboard.
+    // Reads a football scoreboard, a football team schedule, the cricket score panel, a cricket league scoreboard,
+    // or the page of one single match.
     internal static List<ScoreMatch> ParseMatches(string sport, ReadOnlyMemory<byte> json)
     {
         var matches = new List<ScoreMatch>();
         try
         {
             using var document = JsonDocument.Parse(json);
-            var panel = Field(document.RootElement, "scores");
+            var root = document.RootElement;
+            var panel = Field(root, "scores");
             if (panel.ValueKind == JsonValueKind.Array)
                 foreach (var series in panel.EnumerateArray()) ReadEvents(sport, series, matches);
-            else ReadEvents(sport, document.RootElement, matches);
+            else if (Field(root, "competitions").ValueKind != JsonValueKind.Array) ReadEvents(sport, root, matches);
+            else if (ReadEvent(sport, root, default) is { } single) matches.Add(single);
         }
         catch (JsonException)
         {
@@ -189,51 +232,64 @@ internal static class ScoreFeed
         if (events.ValueKind != JsonValueKind.Array) return;
         var boardLeague = First(Field(board, "leagues"));
         foreach (var game in events.EnumerateArray())
-        {
-            var competition = First(Field(game, "competitions"));
-            var sides = Field(competition, "competitors");
-            string id = Text(game, "id");
-            if (id == "" || sides.ValueKind != JsonValueKind.Array || sides.GetArrayLength() != 2 ||
-                !DateTimeOffset.TryParse(Text(game, "date"), CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal, out var start)) continue;
-
-            var status = Field(game, "status");
-            if (status.ValueKind != JsonValueKind.Object) status = Field(competition, "status");
-            var type = Field(status, "type");
-            string state = Text(type, "state");
-            if (state is not ("pre" or "in" or "post")) continue;
-            string description = Text(type, "description"), brief = Text(type, "shortDetail");
-            string detail = state switch
-            {
-                "pre" => description is "" or "Scheduled" ? "" : description,
-                "in" when brief is "" or "Live" => description == "Live" ? "" : description,
-                _ => brief
-            };
-            // Postponed and cancelled games are "post" but were never played, so they have no score.
-            bool played = state == "in" || (state == "post" && Field(type, "completed").ValueKind != JsonValueKind.False);
-
-            var home = Side(sport, sides[0], played);
-            var away = Side(sport, sides[1], played);
-            if (home is null || away is null) continue;
-            if (Text(sides[1], "homeAway") == "home") (home, away) = (away, home);
-
-            var league = Field(game, "league");
-            if (league.ValueKind != JsonValueKind.Object) league = boardLeague;
-            string leagueId = Text(league, sport == "Soccer" ? "slug" : "id"), leagueName = Text(league, "name");
-            if (leagueId == "" && sport == "Soccer")
-            {
-                // The all-leagues scoreboard only names the league inside the event uid: "s:600~l:700~e:401878737".
-                string number = Text(game, "uid").Split('~').FirstOrDefault(part => part.StartsWith("l:", StringComparison.Ordinal)) ?? "";
-                var known = ScoreCatalog.SoccerLeagues.FirstOrDefault(l => "l:" + l.Id == number);
-                (leagueId, leagueName) = (known.Slug ?? "", known.Name ?? "");
-            }
-            matches.Add(new($"{sport}:{id}", sport, leagueId, leagueName, start, state, home, away, detail,
-                state == "pre" ? "" : Text(status, "summary"),
-                sport == "Soccer" && played ? ScoreVoice.Scorer(ScoreVoice.Plays(competition)) : ""));
-        }
+            if (ReadEvent(sport, game, boardLeague) is { } match) matches.Add(match);
     }
 
-    private static ScoreSide? Side(string sport, JsonElement side, bool played)
+    private static ScoreMatch? ReadEvent(string sport, JsonElement game, JsonElement boardLeague)
+    {
+        var competition = First(Field(game, "competitions"));
+        var sides = Field(competition, "competitors");
+        string id = Text(game, "id");
+        if (id == "" || sides.ValueKind != JsonValueKind.Array || sides.GetArrayLength() != 2 ||
+            !DateTimeOffset.TryParse(Text(game, "date"), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out var start)) return null;
+
+        var status = Field(game, "status");
+        if (status.ValueKind != JsonValueKind.Object) status = Field(competition, "status");
+        var type = Field(status, "type");
+        string state = Text(type, "state");
+        if (state is not ("pre" or "in" or "post")) return null;
+        string description = Text(type, "description"), brief = Text(type, "shortDetail");
+        string detail = state switch
+        {
+            "pre" => description is "" or "Scheduled" ? "" : description,
+            "in" when brief is "" or "Live" => description == "Live" ? "" : description,
+            _ => brief
+        };
+        // Postponed and cancelled games are "post" but were never played, so they have no score.
+        bool played = state == "in" || (state == "post" && Field(type, "completed").ValueKind != JsonValueKind.False);
+
+        var (homeSide, awaySide) = Text(sides[1], "homeAway") == "home" ? (sides[1], sides[0]) : (sides[0], sides[1]);
+        var home = Side(sport, homeSide, played, state == "in");
+        var away = Side(sport, awaySide, played, state == "in");
+        if (home is null || away is null) return null;
+
+        var league = Field(game, "league");
+        if (league.ValueKind != JsonValueKind.Object) league = boardLeague;
+        string leagueId = Text(league, sport == "Soccer" ? "slug" : "id"), leagueName = Text(league, "name");
+        if (leagueId == "" && sport == "Soccer")
+        {
+            // The all-leagues scoreboard only names the league inside the event uid: "s:600~l:700~e:401878737".
+            string number = Text(game, "uid").Split('~').FirstOrDefault(part => part.StartsWith("l:", StringComparison.Ordinal)) ?? "";
+            var known = ScoreCatalog.SoccerLeagues.FirstOrDefault(l => "l:" + l.Id == number);
+            (leagueId, leagueName) = (known.Slug ?? "", known.Name ?? "");
+        }
+
+        var plays = sport == "Soccer" && played ? ScoreVoice.Plays(competition) : [];
+        return new($"{sport}:{id}", sport, leagueId, leagueName, start, state,
+            home with { Plays = plays.Where(play => play.Team == home.Id).ToList() },
+            away with { Plays = plays.Where(play => play.Team == away.Id).ToList() },
+            detail, state == "pre" ? "" : Text(status, "summary"), ScoreVoice.Scorer(plays))
+        {
+            Stage = Stage(sport, game, competition),
+            Venue = Venue(competition),
+            Session = string.Join(" · ", Text(status, "session").Split("  ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)),
+            Award = Award(competition),
+            Stats = sport == "Soccer" && played ? Stats(homeSide, awaySide) : []
+        };
+    }
+
+    private static ScoreSide? Side(string sport, JsonElement side, bool played, bool live)
     {
         var team = Field(side, "team");
         string id = Text(team, "id"), name = Text(team, "displayName");
@@ -245,10 +301,88 @@ internal static class ScoreFeed
         var parts = text.Split('(', 2);
         // The winner flag is a real true in football and the text "true" in cricket.
         var winner = Field(side, "winner");
+
+        // Cricket lists every innings of the match for both sides; a side's own innings are the ones it batted in.
+        var innings = new List<ScoreInnings>();
+        bool batting = false;
+        var lines = Field(side, "linescores");
+        if (sport == "Cricket" && played && lines.ValueKind == JsonValueKind.Array)
+            foreach (var line in lines.EnumerateArray())
+            {
+                if (Field(line, "isBatting").ValueKind != JsonValueKind.True) continue;
+                bool current = ScoreVoice.Number(line, "isCurrent") == 1;
+                innings.Add(new((int)ScoreVoice.Number(line, "runs"), (int)ScoreVoice.Number(line, "wickets"),
+                    ScoreVoice.Overs(ScoreVoice.Number(line, "overs")), Text(line, "description").Contains("decl", StringComparison.OrdinalIgnoreCase)));
+                batting = live && current;
+            }
+
         return new(id, name, brief == "" ? name : brief, Logo(team), parts[0].Trim(),
             parts.Length > 1 ? parts[1].Trim(' ', ')') : "",
-            winner.ValueKind == JsonValueKind.True || (winner.ValueKind == JsonValueKind.String && winner.GetString() == "true"));
+            winner.ValueKind == JsonValueKind.True || (winner.ValueKind == JsonValueKind.String && winner.GetString() == "true"))
+        {
+            Innings = innings, Batting = batting, Form = sport == "Soccer" ? Text(side, "form") : ""
+        };
     }
+
+    // Cricket calls the match "2nd Test" or "15th Match". Football names the round after the competition
+    // ("UEFA Champions League, League Phase") or as the kind of season ("Round of 16"); a plain league season has none.
+    private static string Stage(string sport, JsonElement game, JsonElement competition)
+    {
+        if (sport == "Cricket") return Text(competition, "description");
+        string note = Text(competition, "altGameNote");
+        int comma = note.LastIndexOf(", ", StringComparison.Ordinal);
+        string stage = comma > 0 ? note[(comma + 2)..] : Text(Field(game, "seasonType"), "name");
+        return stage.Length > 0 && char.IsAsciiDigit(stage[0]) ? "" : stage;
+    }
+
+    private static string Venue(JsonElement competition)
+    {
+        var venue = Field(competition, "venue");
+        string name = Text(venue, "fullName"), city = Text(Field(venue, "address"), "city");
+        return name == "" ? city : city == "" || name.Contains(city, StringComparison.OrdinalIgnoreCase) ? name : $"{name}, {city}";
+    }
+
+    private static string Award(JsonElement competition)
+    {
+        var featured = Field(Field(competition, "status"), "featuredAthletes");
+        if (featured.ValueKind != JsonValueKind.Array) return "";
+        foreach (var item in featured.EnumerateArray())
+            if (Text(item, "name") == "playerOfTheMatch") return Text(Field(item, "athlete"), "displayName");
+        return "";
+    }
+
+    // Football: the few match statistics the scoreboard carries, as rows with the home and the away figure.
+    private static List<ScoreStat> Stats(JsonElement home, JsonElement away)
+    {
+        var rows = new List<ScoreStat>();
+        void Add(string name, string ours, string theirs)
+        {
+            if (ours != "" && theirs != "") rows.Add(new(name, ours, theirs));
+        }
+        // Shots read "13 (4)": all of them, with those on target in brackets.
+        string Shots(JsonElement side)
+        {
+            string all = Stat(side, "totalShots"), onTarget = Stat(side, "shotsOnTarget");
+            return all == "" || onTarget == "" ? "" : $"{all} ({onTarget})";
+        }
+        Add("Possession", Percent(Stat(home, "possessionPct")), Percent(Stat(away, "possessionPct")));
+        Add("Shots (on target)", Shots(home), Shots(away));
+        Add("Corners", Stat(home, "wonCorners"), Stat(away, "wonCorners"));
+        return rows;
+    }
+
+    private static string Stat(JsonElement side, string key)
+    {
+        var list = Field(side, "statistics");
+        if (list.ValueKind != JsonValueKind.Array) return "";
+        foreach (var item in list.EnumerateArray())
+            if (Text(item, "name") == key) return Text(item, "displayValue");
+        return "";
+    }
+
+    private static string Percent(string number) =>
+        double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            ? Math.Round(value).ToString(CultureInfo.InvariantCulture) + "%" : "";
 
     // Reads the teams of one league: a football "teams" reply or the team list inside a cricket league scoreboard.
     internal static List<ScoreEntry> ParseTeams(string sport, ReadOnlyMemory<byte> json)

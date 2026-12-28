@@ -73,7 +73,7 @@ internal static class Program
             // A file written by version 3, including the sections version 4 removed.
             File.WriteAllText(oldFile, """
                 {"Scene":"Buddy","WidgetOpacity":0.65,"Light":true,"Volume":7,"Repeat":9,"DownloadFolder":"relative",
-                 "WidgetScale":9,"WidgetView":"Huge","SaveWhenPlayed":true,
+                 "WidgetScale":9,"WidgetView":"Huge","SaveWhenPlayed":true,"NotchFocus":"Everything","NotchOnTop":false,"NotchMusic":false,
                  "Routines":[{"Name":"Chill","Link":"","Scene":"Vinyl","Light":false}],"Reminders":{"Items":[]},
                  "Shelf":{"Queue":[{"Title":"Queued — Artist","Link":"https://youtu.be/abcdefghijk"}],
                           "Favorites":[{"Title":"Kept — Artist","Link":"https://music.youtube.com/watch?v=ABCDEFGHIJK"},
@@ -84,7 +84,7 @@ internal static class Program
                 """);
             var old = Load();
             Check(old is { Scene: "Buddy", WidgetOpacity: .65, Light: true, Volume: 1, Repeat: RepeatMode.Off, DownloadFolder: null,
-                    WidgetScale: 1.5, WidgetView: "Full" },
+                    WidgetScale: 1.5, WidgetView: "Full", NotchFocus: "Auto", NotchAbove: true },
                 "Earlier settings were not carried over or cleaned up");
             Check(old.Scores.Enabled && old.Scores.Following.Count == 0, "Earlier score settings broke loading");
             Check(old.Playlists.Items[0].Tracks.Single().Link == "https://www.youtube.com/watch?v=abc_12-ABCD",
@@ -96,14 +96,14 @@ internal static class Program
             var state = new Settings
             {
                 DownloadFolder = @"C:\Music\Melody", WidgetView = "Scores", WidgetScale = .7, Volume = .4, Repeat = RepeatMode.One, Shuffle = true,
-                WidgetStyle = "Notch", NotchTimer = false, NotchOnTop = false, NotchOpacity = .4
+                WidgetStyle = "Notch", NotchFocus = "Score", NotchAbove = false, NotchOpacity = .4
             };
             state.Scores.Following.Add(new("team", "Soccer", "359", "Arsenal", null, "eng.1"));
             state.Scores.Commentary = true;
             File.WriteAllText(newFile, JsonSerializer.Serialize(state));
             var loaded = Load();
             Check(loaded is { DownloadFolder: @"C:\Music\Melody", WidgetView: "Scores", WidgetScale: .7, Volume: .4, Repeat: RepeatMode.One, Shuffle: true,
-                      WidgetStyle: "Notch", NotchTimer: false, NotchMusic: true, NotchScores: true, NotchOnTop: false, NotchOpacity: .4 } &&
+                      WidgetStyle: "Notch", NotchFocus: "Score", NotchAbove: false, NotchOpacity: .4 } &&
                   loaded.Scores.Commentary && loaded.Scores.Following.Single() is { Id: "359", Name: "Arsenal", League: "eng.1" },
                 "New settings did not survive a restart or the old file took priority");
         }
@@ -342,13 +342,19 @@ internal static class Program
     private static void CheckNotch()
     {
         NotchKind[] none = [], musicThenTimer = [NotchKind.Timer, NotchKind.Music], scoreLast = [NotchKind.Score, NotchKind.Timer, NotchKind.Music];
-        Check(Notch.Choose(none, false, false, false, false, false) == NotchKind.Clock, "An idle notch should show the clock");
-        Check(Notch.Choose(musicThenTimer, true, true, false, true, false) == NotchKind.Timer, "The newest activity should win");
-        Check(Notch.Choose(musicThenTimer, true, false, false, true, false) == NotchKind.Music, "A finished timer should give way to the song");
-        Check(Notch.Choose(scoreLast, true, true, true, true, true) == NotchKind.Score, "A live match that started last should show");
-        Check(Notch.Choose(scoreLast, true, true, false, true, true) == NotchKind.Timer, "A switched-off kind must not show");
-        Check(Notch.Choose(scoreLast, false, false, false, true, true) == NotchKind.Music &&
-              Notch.Choose(scoreLast, false, false, false, false, true) == NotchKind.Score, "Paused song, then an upcoming match");
+        Check(Notch.Choose(none, null, false, false, false, false, false) == NotchKind.Clock, "An idle notch should show the clock");
+        Check(Notch.Choose(musicThenTimer, null, true, true, false, true, false) == NotchKind.Timer, "The newest activity should win");
+        Check(Notch.Choose(musicThenTimer, null, true, false, false, true, false) == NotchKind.Music, "A finished timer should give way to the song");
+        Check(Notch.Choose(scoreLast, null, true, true, true, true, true) == NotchKind.Score, "A live match that started last should show");
+        Check(Notch.Choose(scoreLast, null, true, true, false, true, true) == NotchKind.Timer, "A match that is not live must not win by itself");
+        Check(Notch.Choose(scoreLast, null, false, false, false, true, true) == NotchKind.Music &&
+              Notch.Choose(scoreLast, null, false, false, false, false, true) == NotchKind.Score, "Paused song, then an upcoming match");
+        // The owner's choice: scores stay up while a newer song plays, and give way only when there is no match to show.
+        Check(Notch.Choose(musicThenTimer, NotchKind.Score, true, true, false, true, true) == NotchKind.Score, "Chosen scores must beat music");
+        Check(Notch.Choose(musicThenTimer, NotchKind.Score, true, false, false, true, false) == NotchKind.Music &&
+              Notch.Choose(none, NotchKind.Timer, false, false, false, false, false) == NotchKind.Clock &&
+              Notch.Choose(scoreLast, NotchKind.Music, false, true, true, true, true) == NotchKind.Music,
+            "A chosen kind with nothing to show should fall back, and a paused song still counts");
         Console.WriteLine("Notch choice passed.");
     }
 

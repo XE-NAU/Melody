@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -13,8 +14,10 @@ public partial class ScoresPanel : UserControl
     private readonly DispatcherTimer rotation = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly DispatcherTimer talk = new() { Interval = TimeSpan.FromSeconds(17) };
+    private readonly DispatcherTimer look = new();
     private readonly ScoreCatalog catalog = new();
     private readonly ScoreLoader loader = new();
+    private readonly ScoreDetails details = new();
     private readonly ScoreCommentary commentary = new();
     private readonly ScoreSpeaker speaker = new();
     private readonly HashSet<string> alerted = [];
@@ -25,12 +28,14 @@ public partial class ScoresPanel : UserControl
     private CancellationTokenSource? lookup;
     private CancellationTokenSource? download;
     private CancellationTokenSource? listening;
+    private CancellationTokenSource? looking;
     private List<ScoreMatch> matches = [];
     private List<ScoreMatch> cards = [];
-    private ScoreCard? shownCard;
+    private DateTimeOffset listed;
+    private string? shownCard;
     private int index;
     private int shown = PageSize;
-    private bool catalogBusy, catalogFailed, talkBusy, speechFailed;
+    private bool catalogBusy, catalogFailed, talkBusy, lookBusy, speechFailed, held, watched;
     private string feedNote = "";
 
     internal event Action<ScoreCard?>? CardChanged;
@@ -43,6 +48,7 @@ public partial class ScoresPanel : UserControl
         rotation.Tick += (_, _) => NextCard();
         typing.Tick += SearchOnline;
         talk.Tick += (_, _) => _ = TalkAsync();
+        look.Tick += (_, _) => _ = LookAsync();
         catalog.Changed += DrawResults;
         speaker.Failed += () =>
         {
@@ -74,21 +80,45 @@ public partial class ScoresPanel : UserControl
         rotation.Stop();
         typing.Stop();
         talk.Stop();
+        look.Stop();
         loading?.Cancel();
         lookup?.Cancel();
         download?.Cancel();
         listening?.Cancel();
-        loading = lookup = download = listening = null;
+        looking?.Cancel();
+        loading = lookup = download = listening = looking = null;
         speaker.Dispose();
         commentary.Clear();
         ScoreAlert.CloseAll();
     }
 
-    internal void NextCard()
+    internal void NextCard() => Step(1);
+
+    internal void PreviousCard() => Step(-1);
+
+    private void Step(int by)
     {
         if (cards.Count < 2) return;
-        index = (index + 1) % cards.Count;
+        index = (index + by + cards.Count) % cards.Count;
         ShowCard();
+    }
+
+    // While held, the card stays on its match instead of moving on by itself. The scores still refresh,
+    // the match's own facts are fetched a little more often, and NextCard and PreviousCard still work.
+    internal void Hold(bool on)
+    {
+        if (held == on) return;
+        held = on;
+        ShowCard();
+    }
+
+    // Whether the card is on screen anywhere (the widget or the notch). While it is not, no extra match facts are fetched.
+    internal void SetWatched(bool on)
+    {
+        if (watched == on) return;
+        watched = on;
+        if (on) _ = LookAsync();
+        else look.Stop();
     }
 
     // Turns spoken commentary on or off. Turning it off stops any speech at once.
@@ -266,6 +296,7 @@ public partial class ScoresPanel : UserControl
         var following = prefs.Following.ToList();
         if (feedNote == "") feedNote = "Loading…";
         DrawMatches();
+        if (cards.Count == 0) Publish();
 
         var update = await loader.LoadAsync(following, request.Token);
         if (loading != request) return;
@@ -275,6 +306,8 @@ public partial class ScoresPanel : UserControl
         else
         {
             matches = ScoreBoard.Followed(update.Matches, following, now);
+            listed = now;
+            details.See(matches);
             feedNote = $"Updated {now:t}";
             AnnounceStarts(now);
         }
@@ -323,22 +356,62 @@ public partial class ScoresPanel : UserControl
     private void UpdateCards()
     {
         var before = cards.Select(match => match.Id).ToList();
+        string? current = index < cards.Count ? cards[index].Id : null;
         cards = ScoreBoard.WidgetCards(matches, DateTimeOffset.Now);
         // Stay on the same match while the line-up is unchanged; a new line-up starts from the top, live matches first.
-        if (!cards.Select(match => match.Id).SequenceEqual(before)) index = 0;
+        // While the card is held it stays on its match for as long as that match is still in the line-up.
+        int same = held ? cards.FindIndex(match => match.Id == current) : -1;
+        if (same >= 0) index = same;
+        else if (!cards.Select(match => match.Id).SequenceEqual(before)) index = 0;
         ShowCard();
     }
 
+    // Shows the match the card is on now, restarts its turn in the rotation and looks for its extra facts.
     private void ShowCard()
     {
         rotation.Stop();
-        if (cards.Count > 1) rotation.Start();
-        shownCard = CurrentCard();
-        CardChanged?.Invoke(shownCard);
+        if (cards.Count > 1 && !held) rotation.Start();
+        Publish();
+        _ = LookAsync();
     }
 
-    private ScoreCard? CurrentCard() =>
-        cards.Count == 0 ? null : cards[index].ToCard(commentary.Detail(cards[index].Id));
+    // Sends the card to the widgets when anything on it has changed: the match, its score or any of its facts.
+    private void Publish()
+    {
+        ScoreCard? card = null;
+        if (cards.Count > 0)
+        {
+            var match = details.Newest(cards[index], listed);
+            card = match.ToCard(crease: details.Crease(match), toss: details.Toss(match), position: index + 1, count: cards.Count);
+        }
+        ScoreBoard.Empty = ScoreBoard.Nothing(prefs.Enabled, prefs.Following.Count, loading is not null && listed == default);
+        // The card holds lists, which only compare equal when written out.
+        string mark = card is null ? ScoreBoard.Empty : JsonSerializer.Serialize(card);
+        if (mark == shownCard) return;
+        shownCard = mark;
+        CardChanged?.Invoke(card);
+    }
+
+    // Fetches the extra facts of the match on the card when they are due (the batters and bowler of a live cricket
+    // match, the scorers and statistics of a football match) and plans the next look. Nothing is fetched for
+    // matches that are not on the card, or while the card is not on screen.
+    private async Task LookAsync()
+    {
+        look.Stop();
+        if (lookBusy || cards.Count == 0 || !watched) return;
+        if (details.Wait(cards[index], held, DateTimeOffset.UtcNow) == TimeSpan.Zero)
+        {
+            lookBusy = true;
+            var request = looking ??= new CancellationTokenSource();
+            await details.LoadAsync(cards[index], request.Token);
+            lookBusy = false;
+            if (request.IsCancellationRequested) return;
+            Publish();
+        }
+        if (cards.Count == 0 || details.Wait(cards[index], held, DateTimeOffset.UtcNow) is not { } wait) return;
+        look.Interval = wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait;
+        look.Start();
+    }
 
     // Spoken commentary
 
@@ -358,7 +431,6 @@ public partial class ScoresPanel : UserControl
         listening = null;
         speaker.Stop();
         commentary.Clear();
-        if (!Equals(shownCard, CurrentCard())) ShowCard();
     }
 
     // Asks what is new in the live matches and says it. Runs after every score refresh and, while a match is live,
@@ -374,10 +446,6 @@ public partial class ScoresPanel : UserControl
         foreach (string line in lines) speaker.Say(line);
         if (matches.Any(match => match.Live)) talk.Start();
         else talk.Stop();
-        var card = CurrentCard();
-        if (Equals(card, shownCard)) return;
-        shownCard = card;
-        CardChanged?.Invoke(card);
     }
 }
 

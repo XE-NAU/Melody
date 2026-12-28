@@ -15,8 +15,19 @@ internal sealed record ScoreBall
     public string Bowler { get; init; } = "";
     public string Batter { get; init; } = "";       // on strike for this delivery
     public int BatterRuns { get; init; }
+    public int BatterBalls { get; init; }
+    public int BatterFours { get; init; }
+    public int BatterSixes { get; init; }
     public string Partner { get; init; } = "";
     public int PartnerRuns { get; init; }
+    public int PartnerBalls { get; init; }
+    public int PartnerFours { get; init; }
+    public int PartnerSixes { get; init; }
+    public string BowlerOvers { get; init; } = "";  // the bowler's figures after this delivery
+    public int BowlerMaidens { get; init; }
+    public int BowlerRuns { get; init; }
+    public int BowlerWickets { get; init; }
+    public double RunRate { get; init; }            // of the innings so far
     public string Team { get; init; } = "";         // the batting side
     public int Total { get; init; }                 // innings score after this delivery
     public int Wickets { get; init; }
@@ -93,8 +104,19 @@ internal static class ScoreVoice
                     Bowler = Player(bowler),
                     Batter = Player(batter),
                     BatterRuns = (int)Number(batter, "totalRuns"),
+                    BatterBalls = (int)Number(batter, "faced"),
+                    BatterFours = (int)Number(batter, "fours"),
+                    BatterSixes = (int)Number(batter, "sixes"),
                     Partner = Player(partner),
                     PartnerRuns = (int)Number(partner, "totalRuns"),
+                    PartnerBalls = (int)Number(partner, "faced"),
+                    PartnerFours = (int)Number(partner, "fours"),
+                    PartnerSixes = (int)Number(partner, "sixes"),
+                    BowlerOvers = Overs(Number(bowler, "overs")),
+                    BowlerMaidens = (int)Number(bowler, "maidens"),
+                    BowlerRuns = (int)Number(bowler, "conceded"),
+                    BowlerWickets = (int)Number(bowler, "wickets"),
+                    RunRate = Number(innings, "runRate"),
                     Team = ScoreFeed.Text(ScoreFeed.Field(item, "team"), "displayName"),
                     Total = (int)Number(innings, "runs"),
                     Wickets = (int)Number(innings, "wickets"),
@@ -109,6 +131,8 @@ internal static class ScoreVoice
                     BallsLeft = (int)Number(innings, "remainingBalls"),
                     Lead = (int)(Number(innings, "leadBy") - Number(innings, "trailBy"))
                 };
+                // Between the deliveries the feed carries notes without players or an over; they are not balls.
+                if (ball.Over == 0 && ball.Batter == "" && ball.Bowler == "") continue;
                 // ESPN sometimes closes an innings with a wicket it labels "not out"; then only the fact of the wicket is said.
                 if (isOut && ball.Out is "" or "not out") ball = ball with { Out = "out", OutBatter = "", Fielder = "" };
 
@@ -410,14 +434,14 @@ internal static class ScoreVoice
         return name != "" ? name : ScoreFeed.Text(athlete, "displayName");
     }
 
-    private static double Number(JsonElement node, string key)
+    internal static double Number(JsonElement node, string key)
     {
         var value = ScoreFeed.Field(node, key);
         return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number) ? number : 0;
     }
 
     // Overs as people say them: 12.3 stays "12.3", 12.0 is "12", and ESPN's "12.6" (six balls bowled) is "13".
-    private static string Overs(double overs)
+    internal static string Overs(double overs)
     {
         int whole = (int)Math.Floor(overs + .001), balls = (int)Math.Round((overs - whole) * 10);
         return balls >= 6 ? (whole + 1).ToString(CultureInfo.InvariantCulture)
@@ -442,9 +466,6 @@ internal sealed class ScoreCommentary
         public ScoreGame? Game;         // football: the match as last seen
         public DateTimeOffset Next;     // football: when to look again
     }
-
-    // The batters and bowler of a cricket match being followed, for the widget card. Empty when not known.
-    internal string Detail(string matchId) => heard.TryGetValue(matchId, out var memory) ? memory.Ball?.Card ?? "" : "";
 
     internal void Clear() => heard.Clear();
 
@@ -529,7 +550,7 @@ internal sealed class ScoreCommentary
         int pages = 0;
         for (int request = 0; request < 3; request++)
         {
-            var bytes = await ScoreFeed.GetAsync(
+            var bytes = await ScoreFeed.GetRecentAsync(
                 $"{ScoreFeed.Site}cricket/{match.LeagueId}/playbyplay?event={id}&page={page}", cancellation).ConfigureAwait(false);
             if (bytes is null) return null;
             (var found, pages) = ScoreVoice.ParseBalls(bytes);
@@ -544,7 +565,7 @@ internal sealed class ScoreCommentary
     {
         string id = match.Id[(match.Id.IndexOf(':') + 1)..];
         if (!id.All(char.IsAsciiDigit)) return null;
-        var bytes = await ScoreFeed.GetAsync($"{ScoreFeed.Site}soccer/all/scoreboard/{id}", cancellation).ConfigureAwait(false);
+        var bytes = await ScoreFeed.GetRecentAsync($"{ScoreFeed.Site}soccer/all/scoreboard/{id}", cancellation).ConfigureAwait(false);
         return bytes is null ? null : ScoreVoice.ParseGame(bytes);
     }
 }

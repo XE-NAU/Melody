@@ -14,7 +14,8 @@ public partial class ScoreCardView : UserControl
     {
         Hint.Visibility = card is null ? Visibility.Visible : Visibility.Collapsed;
         Match.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetName(this, card is null ? "Follow teams in Scores"
+        HintText.Text = ScoreBoard.Empty;
+        AutomationProperties.SetName(this, card is null ? ScoreBoard.Empty
             : $"{card.HomeName} {card.HomeScore}, {card.AwayName} {card.AwayScore}, {(card.Live ? "live " : "")}{card.Status} {card.Detail}".TrimEnd());
         if (card is null) return;
 
@@ -22,13 +23,17 @@ public partial class ScoreCardView : UserControl
         HomeLogo.Label = card.HomeName;
         HomeName.Text = card.HomeName;
         HomeScore.Text = card.HomeScore;
+        HomeMark.Visibility = card.Facts?.Batting == "home" ? Visibility.Visible : Visibility.Collapsed;
         AwayLogo.Logo = card.AwayLogo;
         AwayLogo.Label = card.AwayName;
         AwayName.Text = card.AwayName;
         AwayScore.Text = card.AwayScore;
+        AwayMark.Visibility = card.Facts?.Batting == "away" ? Visibility.Visible : Visibility.Collapsed;
         LiveTag.Visibility = card.Live ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = card.Status;
         League.Text = card.League;
+        Position.Text = card.Count > 1 ? $"{card.Position}/{card.Count}" : "";
+        Position.Visibility = card.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         Detail.Text = card.Detail;
         Detail.ToolTip = card.Detail == "" ? null : card.Detail;
         Detail.Visibility = card.Detail == "" ? Visibility.Collapsed : Visibility.Visible;

@@ -1,4 +1,4 @@
-<Window x:Class="Melody.Notch" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<Window x:Class="Melody.Notch" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Melody"
         Title="Melody notch" SizeToContent="WidthAndHeight" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
@@ -40,7 +40,7 @@
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
             <Setter Property="FontSize" Value="15"/>
-            <Setter Property="Width" Value="42"/>
+            <Setter Property="MinWidth" Value="38"/>
             <Setter Property="Height" Value="34"/>
             <Setter Property="Margin" Value="0,0,2,0"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -48,12 +48,21 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <local:SmoothBorder x:Name="Shape" Radius="12" Background="Transparent">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <local:SmoothBorder x:Name="Shape" Radius="12" Background="Transparent" Padding="11,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                                <!-- The selected tab also shows its name. -->
+                                <TextBlock x:Name="Caption" Text="{Binding ToolTip, RelativeSource={RelativeSource TemplatedParent}}"
+                                           FontFamily="{StaticResource Text}" FontSize="12.5" FontWeight="SemiBold" Margin="7,0,0,0"
+                                           Visibility="Collapsed"/>
+                            </StackPanel>
                         </local:SmoothBorder>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Caption" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Shape" Property="Stroke" Value="{DynamicResource Accent}"/>
@@ -96,7 +105,12 @@
                 <ContextMenu Opened="MenuOpened">
                     <MenuItem Header="Open Melody" Click="OpenClick"/>
                     <Separator/>
-                    <MenuItem x:Name="PinItem" Header="Keep above other windows" Click="PinClick"/>
+                    <MenuItem x:Name="FocusAuto" Header="Show what started last" Tag="Auto" Click="FocusClick"/>
+                    <MenuItem x:Name="FocusMusic" Header="Always show music" Tag="Music" Click="FocusClick"/>
+                    <MenuItem x:Name="FocusTimer" Header="Always show the timer" Tag="Timer" Click="FocusClick"/>
+                    <MenuItem x:Name="FocusScore" Header="Always show scores" Tag="Score" Click="FocusClick"/>
+                    <Separator/>
+                    <MenuItem x:Name="AboveItem" Header="Keep above other windows" Click="AboveClick"/>
                     <MenuItem Header="Switch to the card widget" Click="CardClick"/>
                     <MenuItem Header="Hide notch" Click="HideClick"/>
                     <Separator/>
@@ -143,7 +157,11 @@
                                 <ColumnDefinition/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
+                            <!-- Shows that a song is playing while the score has the pill. -->
+                            <local:SoundBars x:Name="ScoreBars" Grid.Column="3" Height="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                             Visibility="Collapsed"/>
                             <StackPanel Orientation="Horizontal">
                                 <local:ScoreLogo x:Name="PillHomeLogo" Width="20" Height="20"/>
                                 <TextBlock x:Name="PillHome" Margin="8,0,0,0" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
@@ -170,9 +188,8 @@
                                 AutomationProperties.AutomationId="NotchOpen"/>
                         <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Width="34" Height="34" FontSize="13"
                                 Click="PinClick" AutomationProperties.AutomationId="NotchPin"/>
-                        <TextBlock x:Name="PanelTime" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"
-                                   Typography.NumeralAlignment="Tabular"/>
-                        <StackPanel x:Name="Tabs" Orientation="Horizontal" ToggleButton.Checked="TabChecked">
+
+                        <StackPanel x:Name="Tabs" Orientation="Horizontal" ToggleButton.Checked="TabChecked" ButtonBase.Click="TabClicked">
                             <RadioButton Style="{StaticResource Tab}" Content="&#xE8D6;" Tag="MusicTab" ToolTip="Music"
                                          AutomationProperties.Name="Music" AutomationProperties.AutomationId="NotchTabMusic"/>
                             <RadioButton Style="{StaticResource Tab}" Content="&#xE916;" Tag="TimerTab" ToolTip="Timer"
@@ -245,17 +262,19 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <StackPanel x:Name="ScoreTab" Visibility="Collapsed">
-                            <DockPanel>
-                                <Button x:Name="Voice" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Margin="6,0,0,0"
-                                        Content="&#xE74F;" AutomationProperties.AutomationId="NotchVoice"/>
-                                <Button Style="{StaticResource Row}" Padding="10,8" Background="{DynamicResource Rail}" Click="ScoreClick"
-                                        AutomationProperties.Name="Scores" AutomationProperties.AutomationId="NotchScore">
-                                    <local:ScoreCardView x:Name="ScoreView"/>
+                        <ScrollViewer x:Name="ScoreTab" MaxHeight="330" VerticalScrollBarVisibility="Auto" Focusable="False"
+                                      Visibility="Collapsed">
+                            <StackPanel>
+                                <local:ScoreBoardView x:Name="Board"/>
+                                <Button x:Name="Voice" Style="{StaticResource Row}" Padding="10,8" Margin="0,8,0,0"
+                                        AutomationProperties.AutomationId="NotchVoice">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="VoiceIcon" Text="&#xE74F;" FontFamily="{StaticResource Icons}" FontSize="14" Width="26"/>
+                                        <TextBlock x:Name="VoiceText" Style="{StaticResource Detail}" TextWrapping="NoWrap"/>
+                                    </StackPanel>
                                 </Button>
-                            </DockPanel>
-                            <TextBlock Style="{StaticResource Detail}" Margin="4,8,0,0" Text="Click the card for the next match."/>
-                        </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
 
                         <ScrollViewer x:Name="ReminderTab" MaxHeight="330" VerticalScrollBarVisibility="Auto" Focusable="False"
                                       Visibility="Collapsed">
