@@ -1,100 +1,86 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Threading;
 
 namespace Melody;
 
-// The large score board: one followed match with everything known about it. It shows whatever facts the card
-// carries and leaves out the rest, so the same board serves a live Test, a finished cup tie and next week's fixture.
+// The large score board: one live match with everything known about it, the score largest of all. It shows
+// whatever facts the card carries and leaves out the rest. With no live match it says so, and names the next fixture.
 public partial class ScoreBoardView : UserControl
 {
-    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(20) };
-    private ScoreCard? card;
-
     internal event Action? NextRequested;
     internal event Action? PreviousRequested;
 
     public ScoreBoardView()
     {
         InitializeComponent();
-        // The countdown to an upcoming match moves on even when no new card arrives.
-        clock.Tick += (_, _) => DrawState();
-        IsVisibleChanged += (_, _) => RunClock();
         Show(null);
     }
 
     internal void Show(ScoreCard? card)
     {
-        this.card = card;
         Hint.Visibility = Visible(card is null);
         Match.Visibility = Visible(card is not null);
         HintText.Text = ScoreBoard.Empty;
-        RunClock();
+        HintNext.Text = ScoreBoard.Upcoming;
+        HintNext.Visibility = Visible(ScoreBoard.Upcoming != "");
         if (card is null)
         {
-            AutomationProperties.SetName(this, ScoreBoard.Empty);
+            AutomationProperties.SetName(this, ScoreText.Join(ScoreBoard.Empty, ScoreBoard.Upcoming));
             return;
         }
         var facts = card.Facts ?? new ScoreFacts();
 
-        League.Text = card.League != "" ? card.League : card.Sport == "Cricket" ? "Cricket" : "Football";
-        Where.Text = ScoreText.Join(facts.Stage, facts.Venue);
-        Where.ToolTip = Where.Text;
-        Where.Visibility = Visible(Where.Text != "");
+        // The badge: the minute, the break or the innings, in the accent colour while the match is live.
+        LiveTag.Visibility = Visible(card.Live);
+        State.Text = ScoreText.State(card);
+        State.ToolTip = State.Text == "" ? null : State.Text;
+        BadgeTint.SetResourceReference(Border.BackgroundProperty, card.Live ? "Accent" : "Muted");
+        State.SetResourceReference(ForegroundProperty, card.Live ? "Accent" : "Ink");
         Pager.Visibility = Visible(card.Count > 1);
         Position.Text = $"{card.Position} of {card.Count}";
-        DrawState();
+        League.Text = card.League != "" ? card.League : card.Sport == "Cricket" ? "Cricket" : "Football";
+        string place = ScoreText.Join(facts.Stage, facts.Venue);
+        Place.Text = place == "" ? "" : $" · {place}";
+        Where.ToolTip = League.Text + Place.Text;
 
-        HomeLogo.Logo = card.HomeLogo;
-        HomeLogo.Label = card.HomeName;
-        HomeName.Text = facts.HomeFull != "" ? facts.HomeFull : card.HomeName;
-        HomeScore.Text = facts.HomeInnings.Count > 0 ? ScoreText.Innings(facts.HomeInnings) : card.HomeScore;
-        HomeNote.Text = Aside(facts.HomeInnings, facts.HomeForm, facts.State);
-        HomeMark.Visibility = Visible(facts.Batting == "home");
-        AwayLogo.Logo = card.AwayLogo;
-        AwayLogo.Label = card.AwayName;
-        AwayName.Text = facts.AwayFull != "" ? facts.AwayFull : card.AwayName;
-        AwayScore.Text = facts.AwayInnings.Count > 0 ? ScoreText.Innings(facts.AwayInnings) : card.AwayScore;
-        AwayNote.Text = Aside(facts.AwayInnings, facts.AwayForm, facts.State);
-        AwayMark.Visibility = Visible(facts.Batting == "away");
-        HomeNote.ToolTip = AwayNote.ToolTip = facts.State == "pre" ? "Recent results, newest first" : null;
-        // In a chase the line below says what is needed, so ESPN's "require 4 runs" would only repeat it.
-        Note.Text = facts.Crease is { Needed: > 0 } ? "" : facts.Note;
+        DrawSide(card, facts, true);
+        DrawSide(card, facts, false);
+        // In a chase the board says what is needed in its own words, so ESPN's "require 4 runs" would only repeat it.
+        var crease = facts.Crease;
+        Note.Text = crease is { Needed: > 0 } ? ScoreText.Need(crease) : facts.Note;
         Note.Visibility = Visible(Note.Text != "");
-        AutomationProperties.SetName(this, $"{HomeName.Text} {HomeScore.Text}, {AwayName.Text} {AwayScore.Text}, {State.Text}");
+        AutomationProperties.SetName(this,
+            ScoreText.Join($"{HomeName.Text} {HomeScore.Text}, {AwayName.Text} {AwayScore.Text}", State.Text, Note.Text));
 
-        // Football: who scored, the half-time score and the match statistics.
-        // Each side's scorers wrap inside its half of the board; a side with none leaves its half to the other.
-        HomeGoals.Text = Scorers(facts.HomePlays);
-        AwayGoals.Text = Scorers(facts.AwayPlays);
-        Grid.SetColumnSpan(HomeGoals, AwayGoals.Text == "" ? 3 : 1);
-        Grid.SetColumn(AwayGoals, HomeGoals.Text == "" ? 0 : 2);
-        Grid.SetColumnSpan(AwayGoals, HomeGoals.Text == "" ? 3 : 1);
-        Goals.Visibility = Visible(HomeGoals.Text + AwayGoals.Text != "");
-        HalfTime.Text = facts.HalfTime == "" ? "" : $"Half time {facts.HalfTime}";
-        HalfTime.Visibility = Visible(facts.HalfTime != "");
-        Stats.ItemsSource = facts.Stats;
-        Stats.Visibility = Visible(facts.Stats.Count > 0);
-        bool football = Goals.Visibility == Visibility.Visible || facts.Stats.Count > 0 || facts.HalfTime != "";
+        // Football: the half-time score once the second half is on, and the match statistics.
+        // The scorers stand under each side.
+        HalfTime.Text = facts.HalfTime == "" || facts.Break != "" ? "" : $"Half time {facts.HalfTime}";
+        HalfTime.Visibility = Visible(HalfTime.Text != "");
+        Stats.ItemsSource = facts.Stats.Select(stat => new ScoreBoardStat(stat)).ToList();
+        bool football = facts.Stats.Count > 0 || HalfTime.Text != "";
         Football.Visibility = Visible(football);
 
-        // Cricket: the batters, the bowler, the rates and the over being bowled.
-        var crease = facts.Crease;
+        // Cricket: the batters, the bowler, the over being bowled and the rates.
         Batters.ItemsSource = crease?.Batters.Select(batter => new ScoreBoardBatter(batter.Name,
-            batter.Runs.ToString(), $"({batter.Balls})", ScoreText.Boundaries(batter), batter.OnStrike)).ToList();
+            batter.Runs.ToString(CultureInfo.InvariantCulture), $"({batter.Balls})", ScoreText.Boundaries(batter), batter.OnStrike)).ToList();
         BowlerRow.Visibility = Visible(crease is { Bowler.Length: > 0 });
         BowlerName.Text = crease?.Bowler ?? "";
-        BowlerFigures.Text = crease is null ? "" : ScoreText.Bowler(crease);
-        RunRate.Text = crease is { RunRate: > 0 } ? $"Run rate {ScoreText.Rate(crease.RunRate)}" : "";
-        Chase.Text = crease is null ? "" : ScoreText.Chase(crease);
-        Chase.Visibility = Visible(Chase.Text != "");
+        BowlerFigures.Text = crease is null ? "" : $"{crease.BowlerWickets}-{crease.BowlerRuns}";
+        BowlerOvers.Text = crease is null ? "" : $"({crease.BowlerOvers} ov)";
         OverLabel.Text = $"Over {crease?.Over}";
         OverBalls.ItemsSource = crease?.OverBalls;
         OverRow.Visibility = Visible(crease is { OverBalls.Count: > 0 });
+        var figures = new List<ScoreBoardRow>();
+        if (crease is { RunRate: > 0 }) figures.Add(new("Run rate", ScoreText.Rate(crease.RunRate)));
+        if (crease is { RequiredRate: > 0 }) figures.Add(new("Required", ScoreText.Rate(crease.RequiredRate)));
+        if (crease is { Needed: > 0 }) figures.Add(new("Target", crease.Target.ToString(CultureInfo.InvariantCulture)));
+        Figures.ItemsSource = figures;
+        Figures.Visibility = Visible(figures.Count > 0);
         Cricket.Visibility = Visible(crease is not null);
 
-        // The toss matters before and early in a match; once the second innings is on, the room goes to the play.
+        // The toss matters early in a match; once the second innings is on, the room goes to the play.
         bool early = crease is null || facts.HomeInnings.Count + facts.AwayInnings.Count <= 1;
         var extras = new List<ScoreBoardRow>();
         if (crease?.LastWicket is { } wicket) extras.Add(new("Last wicket", ScoreText.Wicket(wicket)));
@@ -105,24 +91,40 @@ public partial class ScoreBoardView : UserControl
         Divider.Visibility = Visible(football || crease is not null || extras.Count > 0);
     }
 
-    // The line beside the LIVE mark. For an upcoming match it holds a countdown, so the clock redraws it.
-    private void DrawState()
+    // One side: its logo and name, its score, and under the name what belongs to it. In football that is its
+    // scorers. In cricket it is the overs of the innings, with the first innings beside them in a longer match;
+    // the side at the crease keeps the large figure and the other side's score steps back a little.
+    private void DrawSide(ScoreCard card, ScoreFacts facts, bool home)
     {
-        if (card is null) return;
-        LiveTag.Visibility = Visible(card.Live);
-        State.Text = ScoreText.State(card, DateTimeOffset.Now);
-        State.ToolTip = State.Text;
-    }
+        var (logo, name, score, mark, below, aside, overs) = home
+            ? (HomeLogo, HomeName, HomeScore, HomeMark, HomeBelow, HomeAside, HomeOvers)
+            : (AwayLogo, AwayName, AwayScore, AwayMark, AwayBelow, AwayAside, AwayOvers);
+        string brief = home ? card.HomeName : card.AwayName, full = home ? facts.HomeFull : facts.AwayFull;
+        string shown = home ? card.HomeScore : card.AwayScore;
+        var innings = home ? facts.HomeInnings : facts.AwayInnings;
+        bool cricket = card.Sport == "Cricket", batting = facts.Batting == (home ? "home" : "away");
+        bool fielding = cricket && facts.Batting != "" && !batting;
 
-    private void RunClock()
-    {
-        if (IsVisible && card?.Facts?.State == "pre") clock.Start();
-        else clock.Stop();
-    }
+        logo.Logo = home ? card.HomeLogo : card.AwayLogo;
+        logo.Label = brief;
+        name.Text = full != "" ? full : brief;
+        var (figure, bowled) = cricket ? ScoreText.Split(shown) : (shown, "");
+        score.Text = innings.Count > 0 ? ScoreText.Innings([innings[^1]]) : figure;
+        score.FontSize = fielding ? 24 : 34;
+        score.FontWeight = fielding ? FontWeights.SemiBold : FontWeights.Bold;
+        mark.Visibility = Visible(batting);
 
-    // The small figure before a side's score: the overs of its latest innings, or its recent form before kick-off.
-    private static string Aside(IReadOnlyList<ScoreInnings> innings, string form, string state) =>
-        innings.Count > 0 ? $"{innings[^1].Overs} ov" : state == "pre" ? string.Join(" ", form.ToCharArray()) : "";
+        overs.Text = !cricket ? "" : bowled != "" ? bowled : innings.Count > 0 ? $"{innings[^1].Overs} ov" : "";
+        overs.FontWeight = fielding ? FontWeights.Normal : FontWeights.SemiBold;
+        overs.SetResourceReference(ForegroundProperty, fielding ? "Muted" : "Ink");
+        aside.Text = !cricket ? Scorers(home ? facts.HomePlays : facts.AwayPlays)
+            : innings.Count > 1 ? $"First innings {ScoreText.Innings(innings.Take(innings.Count - 1).ToList())}"
+            : card.Live && score.Text == "" ? "Yet to bat" : "";
+        aside.SetResourceReference(ForegroundProperty, cricket ? "Muted" : "Ink");
+        below.Visibility = Visible(aside.Text != "" || overs.Text != "");
+        // The smaller figure leaves more room under it, so its line moves up to sit as close as the large one's.
+        below.Margin = new Thickness(12, fielding ? -6 : -2, 0, 5);
+    }
 
     // The scorers of one side as running text. A line may only break between two scorers, never inside one.
     private static string Scorers(IReadOnlyList<ScorePlay> plays) =>
@@ -138,5 +140,30 @@ public partial class ScoreBoardView : UserControl
 // A batter as the board lists them: "Bedingham  140  (158)  18×4".
 internal sealed record ScoreBoardBatter(string Name, string Runs, string Balls, string Boundaries, bool OnStrike);
 
-// A labelled fact at the foot of the board.
+// A labelled fact or figure on the board.
 internal sealed record ScoreBoardRow(string Label, string Value);
+
+// A football statistic with the bar that goes with it: each side's share of the two figures together.
+internal sealed class ScoreBoardStat(ScoreStat stat)
+{
+    private readonly double home = Number(stat.Home), away = Number(stat.Away);
+
+    public string Name => stat.Name;
+    public string Home => stat.Home;
+    public string Away => stat.Away;
+    public GridLength HomeShare => Share(home);
+    public GridLength AwayShare => Share(away);
+    public double HomeStrength => home >= away ? 1 : .32;
+    public double AwayStrength => away >= home ? 1 : .32;
+
+    // A side with nothing to show still gets a sliver of the bar.
+    private GridLength Share(double mine) =>
+        new(home + away <= 0 ? 1 : Math.Max(mine, (home + away) * .04), GridUnitType.Star);
+
+    // The number a figure starts with: 58 from "58%", 13 from "13 (4)".
+    private static double Number(string figure)
+    {
+        string digits = new(figure.TakeWhile(c => char.IsAsciiDigit(c) || c == '.').ToArray());
+        return double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : 0;
+    }
+}

@@ -5,8 +5,28 @@ using System.Windows.Interop;
 
 namespace Melody;
 
+internal enum FrontKind { Desktop, Passing, Window }
+
 internal static class WindowTools
 {
+    // What a window that has come to the front is: the desktop, an ordinary window, or one of Windows' own helpers
+    // that only pass through (the window switcher, the taskbar, Start), which say nothing about where the owner is working.
+    internal static FrontKind Kind(nint window)
+    {
+        if (window == 0) return FrontKind.Passing;
+        var name = new StringBuilder(64);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString() switch
+        {
+            "Progman" or "WorkerW" => FrontKind.Desktop,
+            "ForegroundStaging" or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow" or "Shell_TrayWnd"
+                or "Shell_SecondaryTrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "Windows.UI.Core.CoreWindow" => FrontKind.Passing,
+            _ => FrontKind.Window
+        };
+    }
+
+    internal static nint Front() => GetForegroundWindow();
+
     // Keeps a helper window (the widget, the notch, an alert) out of the Alt+Tab list.
     internal static void HideFromSwitcher(Window window)
     {

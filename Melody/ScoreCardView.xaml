@@ -3,16 +3,18 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Melody" Background="Transparent" MinHeight="70">
     <Grid>
+        <!-- Nothing is being played: why, and the next fixture when one is known. -->
         <StackPanel x:Name="Hint" VerticalAlignment="Center">
-            <TextBlock Text="Live scores" FontSize="13.5" FontWeight="SemiBold"/>
-            <TextBlock x:Name="HintText" Text="Follow teams in Scores" Foreground="{DynamicResource Muted}" FontSize="12"
-                       Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="HintText" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="HintNext" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0"
+                       TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <Grid x:Name="Match" Visibility="Collapsed">
             <Grid.RowDefinitions>
-                <RowDefinition Height="25"/>
-                <RowDefinition Height="25"/>
-                <RowDefinition Height="19"/>
+                <RowDefinition Height="30"/>
+                <RowDefinition Height="30"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
@@ -21,35 +23,41 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <local:ScoreLogo x:Name="HomeLogo" Width="20" Height="20"/>
-            <TextBlock x:Name="HomeName" Grid.Column="1" Margin="9,0" FontSize="13.5" FontWeight="SemiBold"
+            <local:ScoreLogo x:Name="HomeLogo" Width="24" Height="24"/>
+            <TextBlock x:Name="HomeName" Grid.Column="1" Margin="10,0,8,0" FontSize="14.5" FontWeight="SemiBold"
                        TextTrimming="CharacterEllipsis"/>
-            <Ellipse x:Name="HomeMark" Grid.Column="2" Width="6" Height="6" Margin="0,0,7,0" Fill="{DynamicResource Accent}"
+            <Ellipse x:Name="HomeMark" Grid.Column="2" Width="7" Height="7" Margin="0,0,9,0" Fill="{DynamicResource Accent}"
                      VerticalAlignment="Center" ToolTip="Batting"/>
-            <TextBlock x:Name="HomeScore" Grid.Column="3" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Right"
+            <TextBlock x:Name="HomeScore" Grid.Column="3" FontSize="20" FontWeight="Bold" HorizontalAlignment="Right"
                        Typography.NumeralAlignment="Tabular"/>
-            <local:ScoreLogo x:Name="AwayLogo" Grid.Row="1" Width="20" Height="20"/>
-            <TextBlock x:Name="AwayName" Grid.Row="1" Grid.Column="1" Margin="9,0" FontSize="13.5" FontWeight="SemiBold"
+            <local:ScoreLogo x:Name="AwayLogo" Grid.Row="1" Width="24" Height="24"/>
+            <TextBlock x:Name="AwayName" Grid.Row="1" Grid.Column="1" Margin="10,0,8,0" FontSize="14.5" FontWeight="SemiBold"
                        TextTrimming="CharacterEllipsis"/>
-            <Ellipse x:Name="AwayMark" Grid.Row="1" Grid.Column="2" Width="6" Height="6" Margin="0,0,7,0"
+            <Ellipse x:Name="AwayMark" Grid.Row="1" Grid.Column="2" Width="7" Height="7" Margin="0,0,9,0"
                      Fill="{DynamicResource Accent}" VerticalAlignment="Center" ToolTip="Batting"/>
-            <TextBlock x:Name="AwayScore" Grid.Row="1" Grid.Column="3" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Right"
+            <TextBlock x:Name="AwayScore" Grid.Row="1" Grid.Column="3" FontSize="20" FontWeight="Bold" HorizontalAlignment="Right"
                        Typography.NumeralAlignment="Tabular"/>
-            <DockPanel Grid.Row="2" Grid.ColumnSpan="4">
-                <StackPanel x:Name="LiveTag" Orientation="Horizontal" Margin="0,0,7,0">
-                    <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" VerticalAlignment="Center"/>
-                    <TextBlock Text="LIVE" Foreground="{DynamicResource Accent}" FontSize="10.5" FontWeight="Bold"
-                               Margin="5,0,0,0"/>
-                </StackPanel>
-                <TextBlock x:Name="Position" DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="11" FontWeight="SemiBold"
+
+            <!-- The live badge with the minute, the over or the break; then the competition. -->
+            <DockPanel Grid.Row="2" Grid.ColumnSpan="4" Margin="0,4,0,0">
+                <Grid x:Name="LiveTag" Margin="0,0,8,0">
+                    <Border CornerRadius="10" Background="{DynamicResource Accent}" Opacity=".16"/>
+                    <StackPanel Orientation="Horizontal" Margin="8,2,9,3">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="LiveText" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"
+                                   Margin="5,0,0,0" Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock x:Name="Position" DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" FontWeight="SemiBold"
                            Foreground="{DynamicResource Muted}" Typography.NumeralAlignment="Tabular"/>
-                <TextBlock x:Name="League" DockPanel.Dock="Right" MaxWidth="120" Margin="10,0,0,0" FontSize="11.5"
-                           Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="Status" FontSize="11.5" Foreground="{DynamicResource Muted}"
+                <TextBlock x:Name="League" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right"
                            TextTrimming="CharacterEllipsis"/>
             </DockPanel>
-            <TextBlock x:Name="Detail" Grid.Row="3" Grid.ColumnSpan="4" FontSize="11.5" Margin="0,1,0,2"
-                       TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+            <!-- Where the match stands in words, then the one most useful fact. -->
+            <TextBlock x:Name="Status" Grid.Row="3" Grid.ColumnSpan="4" FontSize="12.5" FontWeight="SemiBold" Margin="0,6,0,0"
+                       TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Detail" Grid.Row="4" Grid.ColumnSpan="4" FontSize="12.5" Margin="0,5,0,1" TextWrapping="Wrap"
+                       MaxHeight="36" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
         </Grid>
     </Grid>
 </UserControl>

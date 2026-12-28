@@ -11,6 +11,9 @@ internal sealed class ScorePreferences
 {
     public bool Enabled { get; set; } = true;
     public bool Commentary { get; set; }
+    public bool CloudVoice { get; set; } = true;    // speak with the ElevenLabs voice whenever a key is saved
+    public string? VoiceId { get; set; }            // the ElevenLabs voice chosen in Settings; the default one when empty
+    public string? VoiceName { get; set; }
     public List<ScoreFollow> Following { get; set; } = [];
 }
 
@@ -89,10 +92,18 @@ internal static class ScoreBoard
     // Why there is no match to show. The panel sets it before it sends an empty card, and the widgets show it as their hint.
     internal static string Empty { get; set; } = "Follow teams in Scores";
 
-    internal static string Nothing(bool enabled, int following, bool loading = false) =>
+    // The next followed fixture, shown small under Empty: "Next: Nepal v India · Sat 14:00". Empty when none is known.
+    internal static string Upcoming { get; set; } = "";
+
+    internal static string Nothing(bool enabled, int following, bool loading = false, bool unreachable = false) =>
         !enabled ? "Live scores are turned off"
         : following == 0 ? "Follow teams in Scores"
-        : loading ? "Loading your matches" : "No matches right now for the teams you follow";
+        : loading ? "Loading your matches"
+        : unreachable ? "Can't reach the scores right now" : "No live match right now";
+
+    internal static string Next(IReadOnlyList<ScoreMatch> followed, DateTimeOffset now) =>
+        followed.Where(m => m.State == "pre").MinBy(m => m.Start) is { } match
+            ? $"Next: {match.Home.Short} v {match.Away.Short} · {When(match.Start, now, true)}" : "";
 
     internal static string Key(ScoreFollow follow) => $"{follow.Kind}|{follow.Sport}|{follow.Id}";
 
@@ -109,15 +120,9 @@ internal static class ScoreBoard
             .ThenBy(m => m.State == "post" ? -m.Start.UtcTicks : m.Start.UtcTicks)
             .ThenBy(m => m.Id, StringComparer.Ordinal).ToList();
 
-    // The widget rotates through what matters now; with nothing close it falls back to the next match and the last result.
-    internal static List<ScoreMatch> WidgetCards(IReadOnlyList<ScoreMatch> followed, DateTimeOffset now)
-    {
-        var cards = followed.Where(m => m.Live)
-            .Concat(followed.Where(m => m.State == "pre" && m.Start < now.AddDays(3)).Take(6))
-            .Concat(followed.Where(m => m.State == "post" && m.Start > now.AddHours(-36)).Take(6)).ToList();
-        return cards.Count > 0 ? cards : followed.Where(m => m.State == "pre").Take(1)
-            .Concat(followed.Where(m => m.State == "post").Take(1)).ToList();
-    }
+    // The widgets rotate through the matches being played right now and nothing else: no fixtures, no results.
+    internal static List<ScoreMatch> WidgetCards(IReadOnlyList<ScoreMatch> followed) =>
+        followed.Where(m => m.Live).ToList();
 
     // True the first time a match is seen live, unless it was already well under way when it was first seen.
     internal static bool StartedNow(ScoreMatch match, string? stateBefore, DateTimeOffset now) =>
@@ -127,7 +132,8 @@ internal static class ScoreBoard
         followed.Any(m => m.Live || (m.State == "pre" && m.Start < now.AddMinutes(3)))
             ? TimeSpan.FromSeconds(60) : TimeSpan.FromSeconds(150);
 
-    internal static string When(DateTimeOffset start, DateTimeOffset now)
+    // Brief leaves out the date for a match within the week: "Sat 14:00".
+    internal static string When(DateTimeOffset start, DateTimeOffset now, bool brief = false)
     {
         var local = start.ToLocalTime();
         string time = local.ToString("t");
@@ -135,6 +141,7 @@ internal static class ScoreBoard
         {
             0 => $"Today {time}",
             1 => $"Tomorrow {time}",
+            > 1 and < 7 when brief => $"{local:ddd} {time}",
             _ => $"{local:ddd d MMM} {time}"
         };
     }
@@ -466,7 +473,8 @@ internal static class ScoreFeed
 }
 
 // Downloads the matches for what the user follows. Today's scores are fetched every time;
-// fixtures and results for other days change slowly, so they are kept for half an hour.
+// the fixtures of other days change slowly, so they are kept for half an hour. Results of earlier days are not
+// fetched at all, because finished matches are never shown.
 internal sealed class ScoreLoader
 {
     private const int MostFollows = 40;
@@ -474,7 +482,7 @@ internal sealed class ScoreLoader
     private static readonly TimeZoneInfo Eastern = FindEastern();
     private readonly Dictionary<string, (DateTimeOffset Loaded, List<ScoreMatch> Matches)> kept = [];
 
-    // State and Take trim a reply: "post" keeps the newest results, "pre" the nearest fixtures.
+    // State and Take trim a reply: "pre" with a number keeps that many of the nearest fixtures.
     private sealed record Source(string Sport, string Path, string? State = null, int Take = int.MaxValue);
 
     internal async Task<ScoreUpdate> LoadAsync(IReadOnlyList<ScoreFollow> following, CancellationToken cancellation)
@@ -508,8 +516,7 @@ internal sealed class ScoreLoader
         var bytes = await ScoreFeed.GetAsync(ScoreFeed.Site + source.Path, cancellation).ConfigureAwait(false);
         if (bytes is null) return null;
         var matches = ScoreFeed.ParseMatches(source.Sport, bytes).Where(m => source.State is null || m.State == source.State);
-        matches = source.State == "post" ? matches.OrderByDescending(m => m.Start) : matches.OrderBy(m => m.Start);
-        return matches.Take(source.Take).ToList();
+        return matches.OrderBy(m => m.Start).Take(source.Take).ToList();
     }
 
     private static List<Source> TodaySources(List<ScoreFollow> follows, DateTimeOffset now)
@@ -532,26 +539,22 @@ internal sealed class ScoreLoader
     {
         var sources = new List<Source>();
         foreach (var team in follows.Where(f => f is { Sport: "Soccer", Kind: "team" }))
-        {
-            sources.Add(new("Soccer", $"soccer/all/teams/{team.Id}/schedule", "post", 3));
             sources.Add(new("Soccer", $"soccer/all/teams/{team.Id}/schedule?fixture=true", "pre", 3));
-        }
 
-        // A month of fixtures per followed league, plus the neighbouring month near either end.
+        // A month of fixtures per followed league, plus the next month near its end.
         var eastern = TimeZoneInfo.ConvertTime(now, Eastern);
         var months = new List<DateTimeOffset> { eastern };
-        if (eastern.Day <= 5) months.Add(eastern.AddMonths(-1));
         if (eastern.Day >= 22) months.Add(eastern.AddMonths(1));
         foreach (var league in follows.Where(f => f is { Sport: "Soccer", Kind: "league" }))
             foreach (var month in months)
-                sources.Add(new("Soccer", $"soccer/{league.Id}/scoreboard?dates={Stamp(month, "yyyyMM")}&limit=200"));
+                sources.Add(new("Soccer", $"soccer/{league.Id}/scoreboard?dates={Stamp(month, "yyyyMM")}&limit=200", "pre"));
 
-        // Cricket: yesterday's results and the fixtures of the next two days.
+        // Cricket: the fixtures of the next two days.
         if (!follows.Any(f => f.Sport == "Cricket")) return sources;
         var boards = CricketLeagues(follows).Select(league => $"cricket/{league}/scoreboard").Prepend("cricket/scorepanel").ToList();
-        foreach (int offset in new[] { -1, 1, 2 })
+        foreach (int offset in new[] { 1, 2 })
             foreach (string board in boards)
-                sources.Add(new("Cricket", $"{board}?dates={Stamp(now.AddDays(offset), "yyyyMMdd")}", offset < 0 ? "post" : "pre"));
+                sources.Add(new("Cricket", $"{board}?dates={Stamp(now.AddDays(offset), "yyyyMMdd")}", "pre"));
         return sources;
     }
 

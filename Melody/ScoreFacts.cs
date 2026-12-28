@@ -196,18 +196,20 @@ internal static class ScoreText
 
     internal static string Batter(ScoreBatter batter) => $"{batter.Runs} ({batter.Balls})";
 
+    // A cricket score on the card reads "161/3 (18.3/20 ov)": the figure and, in brackets, the overs.
+    internal static (string Figure, string Overs) Split(string score)
+    {
+        int bracket = score.EndsWith(')') ? score.IndexOf(" (", StringComparison.Ordinal) : -1;
+        return bracket < 0 ? (score, "") : (score[..bracket], score[(bracket + 2)..^1]);
+    }
+
     // "3×4  1×6", or nothing when the batter has hit no boundary.
     internal static string Boundaries(ScoreBatter batter) =>
         Join([batter.Fours > 0 ? $"{batter.Fours}×4" : "", batter.Sixes > 0 ? $"{batter.Sixes}×6" : ""], "  ");
 
-    internal static string Bowler(ScoreCrease crease) =>
-        $"{crease.BowlerWickets}-{crease.BowlerRuns} ({crease.BowlerOvers} ov)";
-
-    // "Target 199 · need 4 from 2 balls · required rate 12.00"
-    internal static string Chase(ScoreCrease crease) => crease.Needed <= 0 ? "" : Join(
-        $"Target {crease.Target}",
-        crease.BallsLeft > 0 ? $"need {crease.Needed} from {Count(crease.BallsLeft, "ball")}" : $"need {crease.Needed}",
-        crease.BallsLeft > 0 ? $"required rate {Rate(crease.RequiredRate)}" : "");
+    // "Need 4 from 2 balls", or nothing when the batting side is not chasing.
+    internal static string Need(ScoreCrease crease) => crease.Needed <= 0 ? ""
+        : crease.BallsLeft > 0 ? $"Need {crease.Needed} from {Count(crease.BallsLeft, "ball")}" : $"Need {crease.Needed} more";
 
     internal static string Rate(double rate) => rate.ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -265,31 +267,18 @@ internal static class ScoreText
         };
     }
 
-    // The line next to the LIVE mark on the board: where a live match stands, when an upcoming one starts,
-    // or how a finished one ended.
-    internal static string State(ScoreCard card, DateTimeOffset now)
+    // The words on the board's live badge: the minute or the break in football; in cricket the innings and the over,
+    // or the day and session of a longer match, whose innings show in the scores.
+    // A match that is not live keeps the status the card came with.
+    internal static string State(ScoreCard card)
     {
-        if (card.Facts is not { } facts) return card.Status;
-        if (facts.State == "post") return facts.Result;
-        if (facts.State == "pre")
-            return facts.Result != "" ? facts.Result : Join(ScoreBoard.When(facts.Start, now), Until(facts.Start, now));
+        if (card.Facts is not { State: "in" } facts) return card.Status;
         if (card.Sport == "Soccer") return facts.Break != "" ? facts.Break : facts.Clock;
+        if (facts.Session != "") return Join(facts.Break, facts.Session);
 
-        // In a match of several days each side counts its own innings; in a one-day match the chase is the second innings.
         var batting = facts.Batting == "home" ? facts.HomeInnings : facts.Batting == "away" ? facts.AwayInnings : [];
-        int number = facts.Session != "" ? batting.Count : facts.HomeInnings.Count + facts.AwayInnings.Count;
-        string innings = batting.Count == 0 || facts.Break != "" ? "" : Join($"{Ordinal(number)} innings", $"{batting[^1].Overs} ov");
-        return Join(facts.Break, innings, facts.Session);
-    }
-
-    // "in 35 min", "in 2 h 20 min", "in 1 day 7 h", "in 6 days".
-    internal static string Until(DateTimeOffset start, DateTimeOffset now)
-    {
-        int minutes = (int)Math.Ceiling((start - now).TotalMinutes), days = minutes / (24 * 60), hours = minutes / 60 % 24;
-        return minutes <= 0 ? "about to start"
-            : minutes < 60 ? $"in {minutes} min"
-            : days == 0 ? minutes % 60 == 0 ? $"in {hours} h" : $"in {hours} h {minutes % 60} min"
-            : days < 3 && hours > 0 ? $"in {Count(days, "day")} {hours} h" : $"in {Count(days, "day")}";
+        return facts.Break != "" || batting.Count == 0 ? facts.Break
+            : Join($"{Ordinal(facts.HomeInnings.Count + facts.AwayInnings.Count)} innings", $"{batting[^1].Overs} ov");
     }
 
     internal static string Join(params string[] parts) => Join(parts, " · ");
@@ -316,7 +305,7 @@ internal static class ScoreText
 }
 
 // Looks up the extra facts for the one match on the card: the newest deliveries of a live cricket match, and the
-// page of a single football match (its scorers, statistics and form). What it learns is kept, so a match is only
+// page of a single live football match (its scorers and statistics). What it learns is kept, so a match is only
 // asked for again when it is due. Never throws.
 internal sealed class ScoreDetails
 {
@@ -336,20 +325,13 @@ internal sealed class ScoreDetails
         public int Pages;                   // cricket: how many pages the ball-by-ball feed had
     }
 
-    // How long what is known about a match stays good. Null means there is nothing to ask for: a cricket match
-    // that is not being played shows only what the scores already carry, and so does a football match that came
-    // from a scoreboard. A live football match arrives complete with the scores every minute, so its own page is
-    // only read while someone is looking at the board.
+    // How long what is known about a match stays good. Null means there is nothing to ask for: only live matches
+    // are shown. A live football match arrives complete with the scores every minute, so its own page is only
+    // read while someone is looking at the board.
     internal static TimeSpan? Life(ScoreMatch match, bool held) =>
-        match.Sport == "Cricket"
-            ? !match.Live ? null : match.Detail != "" ? TimeSpan.FromHours(1) : TimeSpan.FromSeconds(held ? 15 : 30)
-            : match.Live ? held ? TimeSpan.FromSeconds(25) : null
-            : !Thin(match) ? null
-            : match.State == "pre" ? TimeSpan.FromHours(1) : TimeSpan.FromHours(12);
-
-    // A football match from a team's schedule has the score but no form, scorers or statistics.
-    private static bool Thin(ScoreMatch match) =>
-        match.State == "pre" ? match.Home.Form == "" && match.Away.Form == "" : match.Stats.Count == 0;
+        !match.Live ? null
+        : match.Sport == "Cricket" ? match.Detail != "" ? TimeSpan.FromHours(1) : TimeSpan.FromSeconds(held ? 15 : 30)
+        : held ? TimeSpan.FromSeconds(25) : null;
 
     // How long until the match should be looked at again: no time at all, a while, or never (null).
     internal TimeSpan? Wait(ScoreMatch match, bool held, DateTimeOffset now)
@@ -444,12 +426,16 @@ internal sealed class ScoreDetails
     internal string Toss(ScoreMatch match) => tosses.GetValueOrDefault(match.Id, "");
 
     // The football match with everything its own page added. The page wins when it answered after the list of
-    // scores arrived (listed). For a match that is not live it also wins when the list has no detail of its own;
-    // a list that does have the detail is the fresher of the two and is used as it is.
+    // scores arrived (listed); otherwise the list is the fresher of the two and is used as it is. A page that
+    // has not caught up with the kick-off yet is not used.
     internal ScoreMatch Newest(ScoreMatch match, DateTimeOffset listed) =>
-        kept.TryGetValue(match.Id, out var known) && known.Game is { } game &&
-        (known.Got > listed || (!match.Live && game.State == match.State && Thin(match)))
+        kept.TryGetValue(match.Id, out var known) && known.Game is { Live: true } game && known.Got > listed
             ? game with { LeagueId = match.LeagueId, League = match.League } : match;
+
+    // True once a football match's own page has said it is over. That page is often ahead of the list of scores,
+    // so the match can leave the cards without waiting for the list to catch up.
+    internal bool Ended(ScoreMatch match) =>
+        kept.TryGetValue(match.Id, out var known) && known.Game is { State: "post" };
 
     // Who is batting and bowling in a live cricket match. Not during an innings break, when nobody is.
     internal ScoreCrease? Crease(ScoreMatch match) =>

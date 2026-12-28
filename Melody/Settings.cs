@@ -23,7 +23,7 @@ internal sealed class Settings
     public string WidgetView { get; set; } = "Full";
     public string WidgetStyle { get; set; } = "Card";
     public string NotchFocus { get; set; } = "Auto";
-    public bool NotchAbove { get; set; } = true;
+    public bool NotchPinned { get; set; }
     public double NotchOpacity { get; set; } = 0.62;
     public double WidgetScale { get; set; } = 1;
     public double WindowPictureStrength { get; set; } = 0.35;
@@ -60,7 +60,7 @@ internal sealed class Settings
         settings.Clipboard ??= new();
         if (settings.WidgetStyle is not ("Card" or "Notch")) settings.WidgetStyle = "Card";
         if (settings.NotchFocus is not ("Auto" or "Music" or "Timer" or "Score")) settings.NotchFocus = "Auto";
-        settings.NotchOpacity = double.IsFinite(settings.NotchOpacity) ? Math.Clamp(settings.NotchOpacity, .2, 1) : .62;
+        settings.NotchOpacity = double.IsFinite(settings.NotchOpacity) ? Math.Clamp(settings.NotchOpacity, .4, 1) : .62;
         settings.KeepEarlierSongs();
         settings.WidgetOpacity = Math.Clamp(settings.WidgetOpacity, .45, 1);
         settings.WidgetScale = double.IsFinite(settings.WidgetScale) ? Math.Clamp(settings.WidgetScale, .6, 1.5) : 1;

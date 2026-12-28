@@ -109,6 +109,9 @@ public partial class MainWindow : Window
         notch.TimerRequested += minutes => ClockTools.StartFor(TimeSpan.FromMinutes(minutes));
         notch.TimerToggleRequested += ClockTools.ToggleTimer;
         notch.TimerCancelRequested += ClockTools.CancelTimer;
+        notch.VolumeRequested += value => VolumeSlider.Value = value;
+        notch.MuteRequested += () => MuteClick(this, new RoutedEventArgs());
+        notch.SeekRequested += player.Seek;
         ReminderCenter.Fired += ReminderFired;
 
         VolumeSlider.Value = settings.Volume;
@@ -219,6 +222,7 @@ public partial class MainWindow : Window
         ReadStartup();
         ClockTools.StartClock();
         Sports.Initialize(settings.Scores, Save);
+        VoiceOptions.Initialize(settings.Scores, Save);
         ShowCommentary(Sports.Commentary);
         ReminderCenter.Initialize(settings.Reminders, Save);
         ClipboardHistory.Initialize(settings.Clipboard, Save);
@@ -414,7 +418,7 @@ public partial class MainWindow : Window
         ShuffleButton.SetResourceReference(ForegroundProperty, player.Shuffle ? "Accent" : "Muted");
     }
 
-    private static string Clock(TimeSpan time) =>
+    internal static string Clock(TimeSpan time) =>
         time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : $"{time.Minutes}:{time.Seconds:00}";
 
     private void Tick(object? sender, EventArgs e)
@@ -432,6 +436,7 @@ public partial class MainWindow : Window
             Elapsed.Text = Clock(known ? player.Position : TimeSpan.Zero);
         }
         Total.Text = known ? Clock(total) : track is { Duration.Length: > 0 } ? track.Duration : "0:00";
+        notch.ShowProgress(known ? player.Position : TimeSpan.Zero, total, known, Total.Text);
         if (dirty && ++saveTicks >= 5)
         {
             dirty = false;
@@ -491,6 +496,7 @@ public partial class MainWindow : Window
         player.Volume = settings.Volume;
         Mute.Content = settings.Volume == 0 ? "\uE74F" : "\uE767";
         AutomationProperties.SetName(Mute, settings.Volume == 0 ? "Unmute" : "Mute");
+        notch.ShowVolume(settings.Volume);
     }
 
     private void MuteClick(object sender, RoutedEventArgs e)
@@ -858,9 +864,10 @@ public partial class MainWindow : Window
         if (!applying && IsInitialized && e.OriginalSource is RadioButton { Tag: string focus }) SetNotchFocus(focus);
     }
 
-    internal void SetNotchAbove(bool above)
+    // Pinned, the notch stays above other windows; unpinned, it shows on the desktop only.
+    internal void SetNotchPinned(bool pinned)
     {
-        settings.NotchAbove = above;
+        settings.NotchPinned = pinned;
         notch.ApplyAppearance();
         Save();
     }

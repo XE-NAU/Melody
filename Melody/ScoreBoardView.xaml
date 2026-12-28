@@ -1,178 +1,219 @@
 <UserControl x:Class="Melody.ScoreBoardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Melody" Foreground="{DynamicResource Ink}" FontSize="12.5">
+             xmlns:local="clr-namespace:Melody" Foreground="{DynamicResource Ink}" FontSize="13.5">
     <UserControl.Resources>
-        <!-- One football statistic: the home figure, its name, the away figure. -->
+        <!-- One football statistic: the home figure, its name over a bar split between the sides, the away figure.
+             The side with the larger share is drawn at full strength. -->
         <DataTemplate x:Key="StatRow">
-            <Grid Margin="0,1">
+            <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="70"/>
+                    <ColumnDefinition Width="58"/>
                     <ColumnDefinition/>
-                    <ColumnDefinition Width="70"/>
+                    <ColumnDefinition Width="58"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Home}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
-                <TextBlock Grid.Column="1" Text="{Binding Name}" Style="{DynamicResource Detail}" FontSize="12"
-                           HorizontalAlignment="Center" TextWrapping="NoWrap"/>
-                <TextBlock Grid.Column="2" Text="{Binding Away}" FontWeight="SemiBold" HorizontalAlignment="Right"
-                           Typography.NumeralAlignment="Tabular"/>
+                <TextBlock Text="{Binding Home}" FontSize="14.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Name}" FontSize="12.5" Foreground="{DynamicResource Muted}"
+                               HorizontalAlignment="Center"/>
+                    <Grid Height="4" Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding HomeShare}"/>
+                            <ColumnDefinition Width="4"/>
+                            <ColumnDefinition Width="{Binding AwayShare}"/>
+                        </Grid.ColumnDefinitions>
+                        <Border CornerRadius="2" Background="{DynamicResource Ink}" Opacity="{Binding HomeStrength}"/>
+                        <Border Grid.Column="2" CornerRadius="2" Background="{DynamicResource Ink}"
+                                Opacity="{Binding AwayStrength}"/>
+                    </Grid>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Away}" FontSize="14.5" FontWeight="SemiBold"
+                           HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
             </Grid>
         </DataTemplate>
 
-        <!-- A batter at the crease: the strike mark, the name, runs and balls, boundaries. -->
+        <!-- A batter at the crease: the strike mark, the name, runs, balls faced, boundaries. -->
         <DataTemplate x:Key="BatterRow">
-            <Grid Margin="0,1">
+            <Grid Height="25">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="15"/>
                     <ColumnDefinition/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="72"/>
+                    <ColumnDefinition Width="Auto" MinWidth="34"/>
+                    <ColumnDefinition Width="46"/>
+                    <ColumnDefinition Width="74"/>
                 </Grid.ColumnDefinitions>
-                <Ellipse x:Name="Strike" Width="6" Height="6" Fill="{DynamicResource Accent}" HorizontalAlignment="Left"
+                <Ellipse x:Name="Strike" Width="7" Height="7" Fill="{DynamicResource Accent}" HorizontalAlignment="Left"
                          VerticalAlignment="Center" Visibility="Hidden" ToolTip="On strike"/>
-                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Grid.Column="2" Text="{Binding Runs}" FontWeight="SemiBold" Margin="10,0,0,0"
-                           Typography.NumeralAlignment="Tabular"/>
-                <TextBlock Grid.Column="3" Text="{Binding Balls}" Foreground="{DynamicResource Muted}" Margin="4,0,0,0"
-                           Typography.NumeralAlignment="Tabular"/>
-                <TextBlock Grid.Column="4" Text="{Binding Boundaries}" Foreground="{DynamicResource Muted}" FontSize="12"
+                <TextBlock x:Name="Who" Grid.Column="1" Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="2" Text="{Binding Runs}" FontSize="16" FontWeight="Bold" Margin="10,0,0,0"
+                           HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                <TextBlock Grid.Column="3" Text="{Binding Balls}" FontSize="13" Foreground="{DynamicResource Muted}"
+                           Margin="6,0,0,0" Typography.NumeralAlignment="Tabular"/>
+                <TextBlock Grid.Column="4" Text="{Binding Boundaries}" FontSize="12.5" Foreground="{DynamicResource Muted}"
                            HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
             </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding OnStrike}" Value="True">
                     <Setter TargetName="Strike" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Who" Property="FontWeight" Value="SemiBold"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <!-- One delivery of the current over. A wicket is drawn the other way round so it stands out. -->
+        <!-- One delivery of the current over, as a round chip. Boundaries are picked out in the accent colour and
+             a wicket is drawn the other way round, so both stand out from the singles and dots. -->
         <DataTemplate x:Key="BallChip">
-            <local:SmoothBorder x:Name="Shape" Radius="9" MinWidth="24" Height="22" Padding="5,0" Margin="0,0,5,0"
-                                Background="{DynamicResource Inset}">
-                <TextBlock x:Name="Mark" Text="{Binding}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"
+            <Border x:Name="Shape" MinWidth="28" Height="28" CornerRadius="14" Padding="7,0" Margin="0,0,6,0"
+                    Background="{DynamicResource Inset}">
+                <TextBlock x:Name="Mark" Text="{Binding}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Typography.NumeralAlignment="Tabular"/>
-            </local:SmoothBorder>
+            </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding}" Value="W">
                     <Setter TargetName="Shape" Property="Background" Value="{DynamicResource Ink}"/>
                     <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Surface}"/>
                 </DataTrigger>
+                <DataTrigger Binding="{Binding}" Value="4">
+                    <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding}" Value="6">
+                    <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
             </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A figure with its name, as in "Run rate 8.72". -->
+        <DataTemplate x:Key="FigureCell">
+            <StackPanel Orientation="Horizontal" Margin="0,0,18,0">
+                <TextBlock Text="{Binding Label}" FontSize="12.5" Foreground="{DynamicResource Muted}"/>
+                <TextBlock Text="{Binding Value}" FontSize="14.5" FontWeight="SemiBold" Margin="7,0,0,0"
+                           Typography.NumeralAlignment="Tabular"/>
+            </StackPanel>
         </DataTemplate>
 
         <!-- A label and its value, as in "Toss  Strikers won the toss and fielded". -->
         <DataTemplate x:Key="FactRow">
-            <Grid Margin="0,1">
+            <Grid Margin="0,3,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" SharedSizeGroup="ScoreBoardLabel"/>
                     <ColumnDefinition/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Label}" Style="{DynamicResource Detail}" FontSize="12" TextWrapping="NoWrap"
-                           VerticalAlignment="Top" Margin="0,0,12,0"/>
-                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" VerticalAlignment="Top"/>
+                <TextBlock Text="{Binding Label}" FontSize="12.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Top"
+                           Margin="0,0,12,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Top"/>
             </Grid>
         </DataTemplate>
     </UserControl.Resources>
 
-    <local:SmoothBorder Radius="20" Background="{DynamicResource Rail}" Padding="16,9,16,11">
+    <local:SmoothBorder Radius="20" Background="{DynamicResource Rail}" Padding="18,13,18,16">
         <Grid>
-            <StackPanel x:Name="Hint" Margin="0,10,0,8">
-                <TextBlock Text="Live scores" FontSize="14" FontWeight="SemiBold"/>
-                <TextBlock x:Name="HintText" Style="{DynamicResource Detail}" Margin="0,4,0,0" Text="Follow teams in Scores"/>
+            <!-- Nothing is being played: why, and the next fixture when one is known. -->
+            <StackPanel x:Name="Hint" Margin="0,7,0,5">
+                <TextBlock x:Name="HintText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="ScoreBoardEmpty"/>
+                <TextBlock x:Name="HintNext" FontSize="12.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                           Margin="0,5,0,0" AutomationProperties.AutomationId="ScoreBoardUpcoming"/>
             </StackPanel>
 
             <StackPanel x:Name="Match" Visibility="Collapsed">
+                <!-- The state of play, as a badge, and the pager. -->
                 <DockPanel>
                     <StackPanel x:Name="Pager" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,-8,0">
-                        <Button Style="{DynamicResource Glyph}" Width="24" Height="24" FontSize="9" Content="&#xE76B;"
+                        <Button Style="{DynamicResource Glyph}" Width="26" Height="26" FontSize="9" Content="&#xE76B;"
                                 Click="PreviousClick" ToolTip="Previous match"
                                 AutomationProperties.AutomationId="ScoreBoardPrevious" AutomationProperties.Name="Previous match"/>
-                        <TextBlock x:Name="Position" Style="{DynamicResource Detail}" FontSize="12" Margin="3,0" TextWrapping="NoWrap"
+                        <TextBlock x:Name="Position" FontSize="12.5" Foreground="{DynamicResource Muted}" Margin="3,0"
                                    Typography.NumeralAlignment="Tabular" AutomationProperties.AutomationId="ScoreBoardPosition"/>
-                        <Button Style="{DynamicResource Glyph}" Width="24" Height="24" FontSize="9" Content="&#xE76C;"
+                        <Button Style="{DynamicResource Glyph}" Width="26" Height="26" FontSize="9" Content="&#xE76C;"
                                 Click="NextClick" ToolTip="Next match"
                                 AutomationProperties.AutomationId="ScoreBoardNext" AutomationProperties.Name="Next match"/>
                     </StackPanel>
-                    <TextBlock x:Name="League" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <Grid HorizontalAlignment="Left">
+                        <Border x:Name="BadgeTint" CornerRadius="13" Background="{DynamicResource Accent}" Opacity=".16"/>
+                        <DockPanel Margin="10,4,12,5">
+                            <StackPanel x:Name="LiveTag" Orientation="Horizontal" Margin="0,0,8,0">
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                                <TextBlock Text="LIVE" Foreground="{DynamicResource Accent}" FontSize="11.5" FontWeight="Bold"
+                                           Margin="6,1,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="State" Foreground="{DynamicResource Accent}" FontSize="13.5" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="ScoreBoardState"/>
+                        </DockPanel>
+                    </Grid>
                 </DockPanel>
-                <TextBlock x:Name="Where" Style="{DynamicResource Detail}" FontSize="12" TextWrapping="NoWrap"
-                           TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                <TextBlock x:Name="Where" FontSize="12.5" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
+                           Margin="1,7,0,0"><Run x:Name="League" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/><Run x:Name="Place"/></TextBlock>
 
-                <DockPanel Margin="0,6,0,2">
-                    <StackPanel x:Name="LiveTag" Orientation="Horizontal" Margin="0,0,8,0">
-                        <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" VerticalAlignment="Center"/>
-                        <TextBlock Text="LIVE" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="Bold" Margin="6,0,0,0"/>
-                    </StackPanel>
-                    <TextBlock x:Name="State" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                               AutomationProperties.AutomationId="ScoreBoardState"/>
-                </DockPanel>
-
-                <Grid>
+                <!-- The two sides. The score is the largest thing on the board. -->
+                <Grid Margin="0,9,0,0">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="30"/>
-                        <RowDefinition Height="30"/>
+                        <RowDefinition Height="44"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="44"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <local:ScoreLogo x:Name="HomeLogo" Width="26" Height="26"/>
-                    <TextBlock x:Name="HomeName" Grid.Column="1" Margin="11,0,8,0" FontSize="15" FontWeight="SemiBold"
+                    <local:ScoreLogo x:Name="HomeLogo" Width="36" Height="36"/>
+                    <TextBlock x:Name="HomeName" Grid.Column="1" Margin="12,0,10,0" FontSize="16" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"/>
-                    <Ellipse x:Name="HomeMark" Grid.Column="2" Width="7" Height="7" Margin="0,0,8,0" Fill="{DynamicResource Accent}"
+                    <Ellipse x:Name="HomeMark" Grid.Column="2" Width="8" Height="8" Margin="0,0,10,0" Fill="{DynamicResource Accent}"
                              VerticalAlignment="Center" ToolTip="Batting"/>
-                    <TextBlock x:Name="HomeNote" Grid.Column="3" Style="{DynamicResource Detail}" FontSize="12" TextWrapping="NoWrap"
-                               Margin="0,2,9,0" Typography.NumeralAlignment="Tabular"/>
-                    <TextBlock x:Name="HomeScore" Grid.Column="4" FontSize="20" FontWeight="Bold" HorizontalAlignment="Right"
+                    <TextBlock x:Name="HomeScore" Grid.Column="3" FontSize="34" FontWeight="Bold" HorizontalAlignment="Right"
                                Typography.NumeralAlignment="Tabular"/>
-                    <local:ScoreLogo x:Name="AwayLogo" Grid.Row="1" Width="26" Height="26"/>
-                    <TextBlock x:Name="AwayName" Grid.Row="1" Grid.Column="1" Margin="11,0,8,0" FontSize="15" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis"/>
-                    <Ellipse x:Name="AwayMark" Grid.Row="1" Grid.Column="2" Width="7" Height="7" Margin="0,0,8,0"
-                             Fill="{DynamicResource Accent}" VerticalAlignment="Center" ToolTip="Batting"/>
-                    <TextBlock x:Name="AwayNote" Grid.Row="1" Grid.Column="3" Style="{DynamicResource Detail}" FontSize="12"
-                               TextWrapping="NoWrap" Margin="0,2,9,0" Typography.NumeralAlignment="Tabular"/>
-                    <TextBlock x:Name="AwayScore" Grid.Row="1" Grid.Column="4" FontSize="20" FontWeight="Bold"
-                               HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                </Grid>
-                <TextBlock x:Name="Note" Style="{DynamicResource Detail}" Foreground="{DynamicResource Ink}" Margin="0,3,0,0"/>
+                    <DockPanel x:Name="HomeBelow" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="12,-3,0,5">
+                        <TextBlock x:Name="HomeOvers" DockPanel.Dock="Right" FontSize="13.5" FontWeight="SemiBold" Margin="10,0,0,0"
+                                   VerticalAlignment="Top" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock x:Name="HomeAside" FontSize="12.5" TextWrapping="Wrap" LineHeight="18" VerticalAlignment="Top"/>
+                    </DockPanel>
 
-                <Border x:Name="Divider" Height="1" Background="{DynamicResource Line}" Margin="0,7,0,5"/>
+                    <local:ScoreLogo x:Name="AwayLogo" Grid.Row="2" Width="36" Height="36"/>
+                    <TextBlock x:Name="AwayName" Grid.Row="2" Grid.Column="1" Margin="12,0,10,0" FontSize="16" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"/>
+                    <Ellipse x:Name="AwayMark" Grid.Row="2" Grid.Column="2" Width="8" Height="8" Margin="0,0,10,0"
+                             Fill="{DynamicResource Accent}" VerticalAlignment="Center" ToolTip="Batting"/>
+                    <TextBlock x:Name="AwayScore" Grid.Row="2" Grid.Column="3" FontSize="34" FontWeight="Bold"
+                               HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                    <DockPanel x:Name="AwayBelow" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Margin="12,-3,0,5">
+                        <TextBlock x:Name="AwayOvers" DockPanel.Dock="Right" FontSize="13.5" FontWeight="SemiBold" Margin="10,0,0,0"
+                                   VerticalAlignment="Top" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock x:Name="AwayAside" FontSize="12.5" TextWrapping="Wrap" LineHeight="18" VerticalAlignment="Top"/>
+                    </DockPanel>
+                </Grid>
+
+                <!-- Where the match stands in words: what a chase still needs, or who leads. -->
+                <TextBlock x:Name="Note" FontSize="14.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+                <Border x:Name="Divider" Height="1" Background="{DynamicResource Line}" Margin="0,11,0,3"/>
 
                 <StackPanel x:Name="Football">
-                    <Grid x:Name="Goals">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition/>
-                            <ColumnDefinition Width="14"/>
-                            <ColumnDefinition/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="HomeGoals" TextWrapping="Wrap" LineHeight="19" VerticalAlignment="Top"/>
-                        <TextBlock x:Name="AwayGoals" Grid.Column="2" TextWrapping="Wrap" LineHeight="19" TextAlignment="Right"
-                                   VerticalAlignment="Top"/>
-                    </Grid>
-                    <TextBlock x:Name="HalfTime" Style="{DynamicResource Detail}" FontSize="12" HorizontalAlignment="Center"
-                               Margin="0,3,0,0"/>
-                    <ItemsControl x:Name="Stats" ItemTemplate="{StaticResource StatRow}" Margin="0,3,0,0" Focusable="False"/>
+                    <TextBlock x:Name="HalfTime" FontSize="12.5" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"
+                               Margin="0,5,0,0"/>
+                    <ItemsControl x:Name="Stats" ItemTemplate="{StaticResource StatRow}" Focusable="False"/>
                 </StackPanel>
 
-                <StackPanel x:Name="Cricket">
+                <StackPanel x:Name="Cricket" Margin="0,6,0,0">
                     <ItemsControl x:Name="Batters" ItemTemplate="{StaticResource BatterRow}" Focusable="False"/>
-                    <DockPanel x:Name="BowlerRow" Margin="14,3,0,0">
-                        <TextBlock x:Name="RunRate" DockPanel.Dock="Right" Style="{DynamicResource Detail}" FontSize="12"
-                                   TextWrapping="NoWrap" Margin="10,0,0,0"/>
-                        <TextBlock x:Name="BowlerFigures" DockPanel.Dock="Right" FontWeight="SemiBold"
+                    <Grid x:Name="BowlerRow" Height="25" Margin="15,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Bowling" FontSize="12.5" Foreground="{DynamicResource Muted}" Margin="0,0,9,0"/>
+                        <TextBlock x:Name="BowlerName" Grid.Column="1" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="BowlerFigures" Grid.Column="2" FontSize="16" FontWeight="Bold" Margin="10,0,0,0"
                                    Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock x:Name="BowlerName" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
-                                   Margin="0,0,10,0"/>
-                    </DockPanel>
-                    <TextBlock x:Name="Chase" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                    <DockPanel x:Name="OverRow" Margin="0,6,0,0">
-                        <TextBlock x:Name="OverLabel" Style="{DynamicResource Detail}" FontSize="12" TextWrapping="NoWrap"
-                                   Margin="0,0,10,0"/>
+                        <TextBlock x:Name="BowlerOvers" Grid.Column="3" FontSize="13" Foreground="{DynamicResource Muted}"
+                                   Margin="6,0,0,0" Typography.NumeralAlignment="Tabular"/>
+                    </Grid>
+                    <DockPanel x:Name="OverRow" Margin="0,10,0,0">
+                        <TextBlock x:Name="OverLabel" FontSize="12.5" Foreground="{DynamicResource Muted}" Margin="0,0,10,0"/>
                         <ItemsControl x:Name="OverBalls" ItemTemplate="{StaticResource BallChip}" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -181,10 +222,17 @@
                             </ItemsControl.ItemsPanel>
                         </ItemsControl>
                     </DockPanel>
+                    <ItemsControl x:Name="Figures" ItemTemplate="{StaticResource FigureCell}" Margin="0,10,0,0" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                 </StackPanel>
 
                 <ItemsControl x:Name="Extras" ItemTemplate="{StaticResource FactRow}" Grid.IsSharedSizeScope="True"
-                              Margin="0,4,0,0" Focusable="False"/>
+                              Margin="0,6,0,0" Focusable="False"/>
             </StackPanel>
         </Grid>
     </local:SmoothBorder>

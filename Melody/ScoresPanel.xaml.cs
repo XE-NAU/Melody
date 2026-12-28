@@ -6,7 +6,7 @@ using System.Windows.Threading;
 
 namespace Melody;
 
-// The Scores page: search and follow teams or leagues, see their matches, and feed the widget card.
+// The Scores page: search and follow teams or leagues, see their live and upcoming matches, and feed the widget card.
 public partial class ScoresPanel : UserControl
 {
     private const int PageSize = 8;
@@ -35,7 +35,7 @@ public partial class ScoresPanel : UserControl
     private string? shownCard;
     private int index;
     private int shown = PageSize;
-    private bool catalogBusy, catalogFailed, talkBusy, lookBusy, speechFailed, held, watched;
+    private bool catalogBusy, catalogFailed, feedFailed, talkBusy, lookBusy, speechFailed, held, watched;
     private string feedNote = "";
 
     internal event Action<ScoreCard?>? CardChanged;
@@ -68,6 +68,7 @@ public partial class ScoresPanel : UserControl
     {
         prefs = preferences;
         this.save = save;
+        speaker.Preferences = preferences;
         prefs.Following = (prefs.Following ?? []).Where(ScoreBoard.Valid).DistinctBy(ScoreBoard.Key).ToList();
         DrawSwitches();
         DrawFollowing();
@@ -284,6 +285,7 @@ public partial class ScoresPanel : UserControl
         }
         matches = [];
         feedNote = "";
+        feedFailed = false;
         DrawMatches();
         UpdateCards();
     }
@@ -302,6 +304,7 @@ public partial class ScoresPanel : UserControl
         if (loading != request) return;
         loading = null;
         var now = DateTimeOffset.Now;
+        feedFailed = update.Failed;
         if (update.Failed) feedNote = "Can't reach ESPN. Trying again soon.";
         else
         {
@@ -335,13 +338,12 @@ public partial class ScoresPanel : UserControl
     {
         Fill(LiveGroup, LiveList, matches.Where(match => match.Live).ToList());
         Fill(NextGroup, NextList, matches.Where(match => match.State == "pre").Take(10).ToList());
-        Fill(DoneGroup, DoneList, matches.Where(match => match.State == "post").Take(8).ToList());
         FeedNote.Text = feedNote;
         RefreshButton.IsEnabled = prefs.Enabled && prefs.Following.Count > 0 && loading is null;
         MatchNote.Text = !prefs.Enabled ? "Live scores are off. Turn them on to see your matches here."
             : prefs.Following.Count == 0 ? "Matches for the teams and leagues you follow will appear here."
-            : matches.Count > 0 ? ""
-            : loading is null ? "No matches found right now for what you follow." : "Loading matches…";
+            : matches.Any(match => match.State != "post") ? ""
+            : loading is null ? "No live or upcoming matches right now for what you follow." : "Loading matches…";
         MatchNote.Visibility = MatchNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -357,8 +359,8 @@ public partial class ScoresPanel : UserControl
     {
         var before = cards.Select(match => match.Id).ToList();
         string? current = index < cards.Count ? cards[index].Id : null;
-        cards = ScoreBoard.WidgetCards(matches, DateTimeOffset.Now);
-        // Stay on the same match while the line-up is unchanged; a new line-up starts from the top, live matches first.
+        cards = ScoreBoard.WidgetCards(matches).Where(match => !details.Ended(match)).ToList();
+        // Stay on the same match while the line-up is unchanged; a new line-up starts from the top.
         // While the card is held it stays on its match for as long as that match is still in the line-up.
         int same = held ? cards.FindIndex(match => match.Id == current) : -1;
         if (same >= 0) index = same;
@@ -384,16 +386,19 @@ public partial class ScoresPanel : UserControl
             var match = details.Newest(cards[index], listed);
             card = match.ToCard(crease: details.Crease(match), toss: details.Toss(match), position: index + 1, count: cards.Count);
         }
-        ScoreBoard.Empty = ScoreBoard.Nothing(prefs.Enabled, prefs.Following.Count, loading is not null && listed == default);
+        // With no live match the widgets say why, and name the next fixture when the matches are known.
+        bool first = loading is not null && listed == default;
+        ScoreBoard.Empty = ScoreBoard.Nothing(prefs.Enabled, prefs.Following.Count, first, feedFailed);
+        ScoreBoard.Upcoming = first || feedFailed ? "" : ScoreBoard.Next(matches, DateTimeOffset.Now);
         // The card holds lists, which only compare equal when written out.
-        string mark = card is null ? ScoreBoard.Empty : JsonSerializer.Serialize(card);
+        string mark = card is null ? $"{ScoreBoard.Empty}|{ScoreBoard.Upcoming}" : JsonSerializer.Serialize(card);
         if (mark == shownCard) return;
         shownCard = mark;
         CardChanged?.Invoke(card);
     }
 
     // Fetches the extra facts of the match on the card when they are due (the batters and bowler of a live cricket
-    // match, the scorers and statistics of a football match) and plans the next look. Nothing is fetched for
+    // match, the scorers and statistics of a live football match) and plans the next look. Nothing is fetched for
     // matches that are not on the card, or while the card is not on screen.
     private async Task LookAsync()
     {
@@ -406,6 +411,12 @@ public partial class ScoresPanel : UserControl
             await details.LoadAsync(cards[index], request.Token);
             lookBusy = false;
             if (request.IsCancellationRequested) return;
+            // A match whose own page says it is over leaves the cards at once.
+            if (cards.Any(details.Ended))
+            {
+                UpdateCards();
+                return;
+            }
             Publish();
         }
         if (cards.Count == 0 || details.Wait(cards[index], held, DateTimeOffset.UtcNow) is not { } wait) return;

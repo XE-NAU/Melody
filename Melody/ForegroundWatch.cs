@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Melody;
 
 // Tells the widget and the notch which window has come to the front, and whether it is the desktop.
 // "Show desktop" (Win+D, or a three-finger swipe down) brings the desktop in front of every window.
+// Windows' own passing helpers (the window switcher, the taskbar, Start) are not reported.
 internal sealed class ForegroundWatch : IDisposable
 {
     private delegate void WindowEvent(nint hook, uint kind, nint window, int item, int child, uint thread, uint time);
@@ -24,9 +24,8 @@ internal sealed class ForegroundWatch : IDisposable
 
     private void Raise(nint source, uint kind, nint window, int item, int child, uint thread, uint time)
     {
-        var name = new StringBuilder(64);
-        GetClassName(window, name, name.Capacity);
-        Changed?.Invoke(window, name.ToString() is "WorkerW" or "Progman");
+        var front = WindowTools.Kind(window);
+        if (front != FrontKind.Passing) Changed?.Invoke(window, front == FrontKind.Desktop);
     }
 
     public void Dispose()
@@ -40,7 +39,4 @@ internal sealed class ForegroundWatch : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool UnhookWinEvent(nint hook);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(nint window, StringBuilder name, int size);
 }

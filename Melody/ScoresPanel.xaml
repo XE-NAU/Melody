@@ -114,7 +114,7 @@
                     <StackPanel>
                         <TextBlock Text="Live scores" FontSize="15" FontWeight="SemiBold"/>
                         <TextBlock Style="{DynamicResource Detail}" Margin="0,3,0,0"
-                                   Text="Show the matches you follow on the widget and tell you when one starts."/>
+                                   Text="Show the matches being played right now on the widget and tell you when one starts."/>
                     </StackPanel>
                 </CheckBox>
                 <Border Height="1" Background="{DynamicResource Line}" Margin="0,14"/>
@@ -209,10 +209,6 @@
         <StackPanel x:Name="NextGroup">
             <TextBlock Text="Upcoming" Style="{DynamicResource Detail}" FontWeight="SemiBold" Margin="4,8,0,8"/>
             <ItemsControl x:Name="NextList" ItemTemplate="{StaticResource MatchRow}" Focusable="False"/>
-        </StackPanel>
-        <StackPanel x:Name="DoneGroup">
-            <TextBlock Text="Results" Style="{DynamicResource Detail}" FontWeight="SemiBold" Margin="4,8,0,8"/>
-            <ItemsControl x:Name="DoneList" ItemTemplate="{StaticResource MatchRow}" Focusable="False"/>
         </StackPanel>
         <TextBlock Style="{DynamicResource Detail}" Margin="4,8,0,0"
                    Text="Scores come from ESPN and can be a little behind. Times are shown in your local time."/>

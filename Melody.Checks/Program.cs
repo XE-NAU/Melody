@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using Melody;
@@ -22,6 +23,7 @@ internal static class Program
         CheckQueue();
         CheckCountdown(now);
         CheckScores();
+        CheckVoice();
         CheckNotch();
         CheckTools();
         CheckShapes();
@@ -74,6 +76,7 @@ internal static class Program
             File.WriteAllText(oldFile, """
                 {"Scene":"Buddy","WidgetOpacity":0.65,"Light":true,"Volume":7,"Repeat":9,"DownloadFolder":"relative",
                  "WidgetScale":9,"WidgetView":"Huge","SaveWhenPlayed":true,"NotchFocus":"Everything","NotchOnTop":false,"NotchMusic":false,
+                 "NotchAbove":true,"NotchOpacity":0.2,
                  "Routines":[{"Name":"Chill","Link":"","Scene":"Vinyl","Light":false}],"Reminders":{"Items":[]},
                  "Shelf":{"Queue":[{"Title":"Queued — Artist","Link":"https://youtu.be/abcdefghijk"}],
                           "Favorites":[{"Title":"Kept — Artist","Link":"https://music.youtube.com/watch?v=ABCDEFGHIJK"},
@@ -84,8 +87,8 @@ internal static class Program
                 """);
             var old = Load();
             Check(old is { Scene: "Buddy", WidgetOpacity: .65, Light: true, Volume: 1, Repeat: RepeatMode.Off, DownloadFolder: null,
-                    WidgetScale: 1.5, WidgetView: "Full", NotchFocus: "Auto", NotchAbove: true },
-                "Earlier settings were not carried over or cleaned up");
+                    WidgetScale: 1.5, WidgetView: "Full", NotchFocus: "Auto", NotchPinned: false, NotchOpacity: .4 },
+                "Earlier settings were not carried over or cleaned up, or an older notch did not start on the desktop only");
             Check(old.Scores.Enabled && old.Scores.Following.Count == 0, "Earlier score settings broke loading");
             Check(old.Playlists.Items[0].Tracks.Single().Link == "https://www.youtube.com/watch?v=abc_12-ABCD",
                 "Earlier playlists were lost");
@@ -96,14 +99,14 @@ internal static class Program
             var state = new Settings
             {
                 DownloadFolder = @"C:\Music\Melody", WidgetView = "Scores", WidgetScale = .7, Volume = .4, Repeat = RepeatMode.One, Shuffle = true,
-                WidgetStyle = "Notch", NotchFocus = "Score", NotchAbove = false, NotchOpacity = .4
+                WidgetStyle = "Notch", NotchFocus = "Score", NotchPinned = true, NotchOpacity = .5
             };
             state.Scores.Following.Add(new("team", "Soccer", "359", "Arsenal", null, "eng.1"));
             state.Scores.Commentary = true;
             File.WriteAllText(newFile, JsonSerializer.Serialize(state));
             var loaded = Load();
             Check(loaded is { DownloadFolder: @"C:\Music\Melody", WidgetView: "Scores", WidgetScale: .7, Volume: .4, Repeat: RepeatMode.One, Shuffle: true,
-                      WidgetStyle: "Notch", NotchFocus: "Score", NotchAbove: false, NotchOpacity: .4 } &&
+                      WidgetStyle: "Notch", NotchFocus: "Score", NotchPinned: true, NotchOpacity: .5 } &&
                   loaded.Scores.Commentary && loaded.Scores.Following.Single() is { Id: "359", Name: "Arsenal", League: "eng.1" },
                 "New settings did not survive a restart or the old file took priority");
         }
@@ -336,7 +339,103 @@ internal static class Program
         Check(ScoreBoard.Valid(new("league", "Soccer", "eng.1", "Premier League", null, null)) &&
               !ScoreBoard.Valid(new("player", "Soccer", "1", "Someone", null, null)) && !ScoreBoard.Valid(null), "Follow rules");
         Check(ScoreCatalog.SoccerLeagues.Length >= 20 && ScoreCatalog.CricketLeagues.Length >= 10, "Built-in competitions");
-        Console.WriteLine("Score parsing and follow rules passed.");
+
+        // Only matches being played right now are shown. With none, the widgets say so and name the next fixture.
+        var moment = DateTimeOffset.Now;
+        DateTimeOffset kickOff = moment.AddDays(3).Date.AddHours(14);
+        ScoreMatch Game(string id, string state, DateTimeOffset start) => new($"Cricket:{id}", "Cricket", "", "", start, state,
+            new("2", "Red", "Red", null, "", ""), new("3", "Blue", "Blue", null, "", ""), "", "");
+        var followed = ScoreBoard.Followed([Game("1", "post", moment.AddHours(-5)), Game("2", "pre", kickOff), Game("3", "in", moment.AddHours(-1))],
+            [new("team", "Cricket", "3", "Blue", null, null)], moment);
+        Check(followed.Count == 3 && ScoreBoard.WidgetCards(followed).Single().Id == "Cricket:3" &&
+              ScoreBoard.WidgetCards(followed.Where(game => !game.Live).ToList()).Count == 0, "Only live matches may be shown as cards");
+        Check(ScoreBoard.Nothing(true, 1) == "No live match right now" && ScoreBoard.Nothing(true, 0) == "Follow teams in Scores" &&
+              ScoreBoard.Next(followed, moment) == $"Next: Red v Blue · {kickOff:ddd} {kickOff:t}" &&
+              ScoreBoard.Next(followed.Where(game => game.State != "pre").ToList(), moment) == "", "Empty state wording or next fixture");
+        Check(ScoreBoard.RefreshDelay([Game("4", "pre", moment.AddMinutes(2))], moment) == TimeSpan.FromSeconds(60) &&
+              ScoreBoard.RefreshDelay([Game("4", "pre", moment.AddHours(2)), Game("1", "post", moment.AddHours(-5))], moment) == TimeSpan.FromSeconds(150) &&
+              ScoreBoard.StartedNow(Game("3", "in", moment), "pre", moment), "A match about to start must be watched closely and announced");
+        Check(ScoreDetails.Life(Game("1", "post", moment), true) is null && ScoreDetails.Life(Game("3", "in", moment), false) is not null,
+            "Only live matches are looked up");
+        Console.WriteLine("Score parsing, follow rules and the live-only line-up passed.");
+    }
+
+    // Answers for ElevenLabs without the internet.
+    private sealed class VoiceReply(Func<HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation) =>
+            Task.FromResult(answer());
+    }
+
+    // The ElevenLabs voice: where its key is kept, what its refusals mean, and when the Windows voice takes over.
+    private static void CheckVoice()
+    {
+        // A made-up key of the right shape, put together here so that no key-like text sits in the source.
+        string key = "sk" + "_" + string.Concat(Enumerable.Repeat("0123456789abcdef", 3));
+        const string limit = """{"detail":{"status":"quota_exceeded","message":"This request exceeds your quota of 10000. You have 12 credits remaining."}}""";
+        string real = VoiceKey.FilePath, folder = Directory.CreateTempSubdirectory("MelodyVoice-").FullName;
+        try
+        {
+            // The key lives in a temporary folder here, so the owner's own key is never touched.
+            VoiceKey.FilePath = Path.Combine(folder, "voice.key");
+            Check(!VoiceKey.Has && VoiceKey.Read() is null, "A missing key file must read as no key");
+            VoiceKey.Save($" {key}\n");
+            byte[] stored = File.ReadAllBytes(VoiceKey.FilePath);
+            VoiceKey.FilePath = VoiceKey.FilePath;
+            Check(VoiceKey.Read() == key && VoiceKey.Ending == "cdef", "The saved key did not read back from its file");
+            Check(!System.Text.Encoding.Latin1.GetString(stored).Contains("0123456789abcdef") &&
+                  !JsonSerializer.Serialize(new Settings()).Contains("sk_"), "The key must be stored encrypted, and never in the settings");
+            File.WriteAllBytes(VoiceKey.FilePath, stored.Reverse().ToArray());
+            VoiceKey.FilePath = VoiceKey.FilePath;
+            Check(VoiceKey.Read() is null && !VoiceKey.Has, "A damaged key file must read as no key");
+            bool refused = false;
+            try { VoiceKey.Save("not a key\r\nX: 1"); } catch (ArgumentException) { refused = true; }
+            Check(refused && !VoiceKey.Has, "Text that is not a key must be refused");
+
+            // A refusal means the Windows voice speaks, and ElevenLabs is left alone until the key changes.
+            VoiceKey.Save(key);
+            int asked = 0;
+            CloudVoice.Reset(new VoiceReply(() =>
+            {
+                asked++;
+                return new(System.Net.HttpStatusCode.Unauthorized) { Content = new StringContent(limit) };
+            }));
+            var first = CloudVoice.SayAsync("Four runs.", null, false, default).GetAwaiter().GetResult();
+            var second = CloudVoice.SayAsync("Six runs.", null, false, default).GetAwaiter().GetResult();
+            Check(first is (null, VoiceProblem.Limit) && second is (null, VoiceProblem.Limit) && asked == 1,
+                "After a refusal the Windows voice must speak without asking ElevenLabs again");
+            VoiceKey.Save(key);
+            CloudVoice.SayAsync("Six runs.", null, false, default).GetAwaiter().GetResult();
+            Check(asked == 2, "A newly saved key must be tried");
+            VoiceKey.Clear();
+            Check(!File.Exists(VoiceKey.FilePath) && CloudVoice.SayAsync("Six runs.", null, false, default).GetAwaiter().GetResult() is (null, VoiceProblem.NoKey) &&
+                  asked == 2, "A removed key must be gone, and nothing sent without one");
+        }
+        finally
+        {
+            CloudVoice.Reset();
+            VoiceKey.FilePath = real;
+            Directory.Delete(folder, true);
+        }
+
+        // ElevenLabs answers 401 for a used-up limit and 400 for an unknown key, so the status inside the reply decides.
+        Check(CloudVoice.Classify(401, limit) == VoiceProblem.Limit &&
+              CloudVoice.Classify(401, """{"detail":{"status":"quota_exceeded","message":"This request exceeds your API key (Name) quota of 0."}}""") == VoiceProblem.KeyLimit &&
+              CloudVoice.Classify(400, """{"detail":{"status":"invalid_api_key","message":"API key is invalid."}}""") == VoiceProblem.BadKey &&
+              CloudVoice.Classify(401, """{"detail":{"code":"unauthorized","status":"missing_permissions","message":"missing the permission"}}""") == VoiceProblem.NoAccess &&
+              CloudVoice.Classify(402, """{"detail":{"status":"payment_required","message":"Free users cannot use library voices via the API."}}""") == VoiceProblem.Voice &&
+              CloudVoice.Classify(503, "busy") == VoiceProblem.Busy && CloudVoice.Classify(400, "not json") == VoiceProblem.Failed,
+            "Refusals from ElevenLabs were told apart wrongly");
+        Check(CloudVoice.Classify(new HttpRequestException(HttpRequestError.NameResolutionError)) == VoiceProblem.Offline &&
+              CloudVoice.Classify(new TaskCanceledException()) == VoiceProblem.Timeout, "No reply at all was told apart wrongly");
+        Check(CloudVoice.Describe(VoiceProblem.BadKey) == "Key not accepted" &&
+              CloudVoice.Describe(VoiceProblem.Limit) == "Monthly limit reached, using the Windows voice" &&
+              CloudVoice.Describe(VoiceProblem.Offline) == "No internet, using the Windows voice" &&
+              CloudVoice.Rest(VoiceProblem.BadKey) > CloudVoice.Rest(VoiceProblem.Timeout) && CloudVoice.Rest(VoiceProblem.None) == TimeSpan.Zero,
+            "Voice status wording or the pause after a refusal");
+        Check(JsonSerializer.Deserialize<ScorePreferences>("""{"Enabled":true,"Commentary":true}""") is { CloudVoice: true, VoiceId: null } &&
+              CloudVoice.VoiceId("../v1/user") == CloudVoice.Default.Id, "Earlier score settings, or a voice id that is not one");
+        Console.WriteLine("Voice key storage, failure classes and fallback passed.");
     }
 
     private static void CheckNotch()
@@ -355,6 +454,15 @@ internal static class Program
               Notch.Choose(none, NotchKind.Timer, false, false, false, false, false) == NotchKind.Clock &&
               Notch.Choose(scoreLast, NotchKind.Music, false, true, true, true, true) == NotchKind.Music,
             "A chosen kind with nothing to show should fall back, and a paused song still counts");
+        Check(Notch.Split("161/3 (18.3/20 ov)") == ("161/3", "18.3/20 ov") && Notch.Split("2") == ("2", "") && Notch.Split("") == ("", ""),
+            "A score should split into its main figure and the small print after it");
+        // The body flares into the top of the screen through thin ears and is round at the bottom.
+        var outline = NotchShell.Outline(300, 38, 10, 24);
+        static System.Windows.Point At(double x, double y) => new(x, y);
+        Check(Math.Abs(outline.Bounds.Width - 300) < .01 && Math.Abs(outline.Bounds.Height - 38) < .01 &&
+              outline.FillContains(At(150, 37)) && outline.FillContains(At(8, 1)) && outline.FillContains(At(292, 1)) &&
+              !outline.FillContains(At(8, 6)) && !outline.FillContains(At(11, 37)) && !outline.FillContains(At(289, 37)),
+            "The notch outline lost its ears or its round bottom corners");
         Console.WriteLine("Notch choice passed.");
     }
 

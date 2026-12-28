@@ -217,7 +217,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Style"/>
                                             <TextBlock Style="{StaticResource Detail}" Margin="0,3,0,0"
-                                                       Text="A card on the desktop, or a notch at the top of the screen that opens when you point at it."/>
+                                                       Text="A card on the desktop, or a notch at the top of the screen that opens when you click it."/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel x:Name="NotchRow" Margin="0,16,0,0">
@@ -240,7 +240,7 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel x:Name="NotchGlassRow" Margin="0,16,0,0">
-                                        <Slider x:Name="NotchGlass" DockPanel.Dock="Right" Width="220" Minimum=".2" Maximum="1"
+                                        <Slider x:Name="NotchGlass" DockPanel.Dock="Right" Width="220" Minimum=".4" Maximum="1"
                                                 LargeChange=".1" SmallChange=".05" AutomationProperties.Name="Notch background strength"
                                                 AutomationProperties.AutomationId="SettingsNotchGlass"/>
                                         <StackPanel>
@@ -296,6 +296,15 @@
                                             <TextBlock x:Name="BackdropLabel" Style="{StaticResource Detail}" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                </StackPanel>
+                            </local:SmoothBorder>
+
+                            <local:SmoothBorder Style="{StaticResource Card}" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Commentary voice" Style="{StaticResource Section}"/>
+                                    <TextBlock Style="{StaticResource Detail}" Margin="0,4,0,14"
+                                               Text="Spoken score updates can use a natural voice from ElevenLabs. Paste your ElevenLabs API key here; without one, the Windows voice is used."/>
+                                    <local:VoiceSettings x:Name="VoiceOptions"/>
                                 </StackPanel>
                             </local:SmoothBorder>
 

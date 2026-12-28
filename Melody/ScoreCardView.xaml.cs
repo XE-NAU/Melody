@@ -5,7 +5,8 @@ using System.Windows.Media;
 
 namespace Melody;
 
-// The compact match card shown on the desktop widget.
+// The compact match card shown on the desktop widget: the two sides with large scores, the live badge and one
+// line of detail. With no live match it says so, and names the next fixture.
 public partial class ScoreCardView : UserControl
 {
     public ScoreCardView() => InitializeComponent();
@@ -15,28 +16,52 @@ public partial class ScoreCardView : UserControl
         Hint.Visibility = card is null ? Visibility.Visible : Visibility.Collapsed;
         Match.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
         HintText.Text = ScoreBoard.Empty;
-        AutomationProperties.SetName(this, card is null ? ScoreBoard.Empty
+        HintNext.Text = ScoreBoard.Upcoming;
+        HintNext.Visibility = ScoreBoard.Upcoming == "" ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(this, card is null ? ScoreText.Join(ScoreBoard.Empty, ScoreBoard.Upcoming)
             : $"{card.HomeName} {card.HomeScore}, {card.AwayName} {card.AwayScore}, {(card.Live ? "live " : "")}{card.Status} {card.Detail}".TrimEnd());
         if (card is null) return;
+        var facts = card.Facts;
+        bool cricket = card.Sport == "Cricket";
 
         HomeLogo.Logo = card.HomeLogo;
         HomeLogo.Label = card.HomeName;
         HomeName.Text = card.HomeName;
-        HomeScore.Text = card.HomeScore;
-        HomeMark.Visibility = card.Facts?.Batting == "home" ? Visibility.Visible : Visibility.Collapsed;
         AwayLogo.Logo = card.AwayLogo;
         AwayLogo.Label = card.AwayName;
         AwayName.Text = card.AwayName;
-        AwayScore.Text = card.AwayScore;
-        AwayMark.Visibility = card.Facts?.Batting == "away" ? Visibility.Visible : Visibility.Collapsed;
+        // A cricket score is the figure of the innings being played; its overs go on the badge.
+        var (home, homeOvers) = Figure(card.HomeScore, cricket, facts?.HomeInnings);
+        var (away, awayOvers) = Figure(card.AwayScore, cricket, facts?.AwayInnings);
+        HomeScore.Text = home;
+        AwayScore.Text = away;
+        HomeMark.Visibility = facts?.Batting == "home" ? Visibility.Visible : Visibility.Collapsed;
+        AwayMark.Visibility = facts?.Batting == "away" ? Visibility.Visible : Visibility.Collapsed;
+
+        // The badge carries the minute, the over or the break. Under it a live cricket match says what is needed
+        // or who leads; a match that is not live shows its status there instead.
+        string moment = facts is null ? "" : facts.Break != "" ? facts.Break : !cricket ? facts.Clock
+            : facts.Batting == "home" ? homeOvers : facts.Batting == "away" ? awayOvers : "";
         LiveTag.Visibility = card.Live ? Visibility.Visible : Visibility.Collapsed;
-        Status.Text = card.Status;
+        LiveText.Text = moment == "" ? "LIVE" : $"LIVE  {moment}";
+        Status.Text = !card.Live || facts is null ? card.Status : facts.Note;
+        Status.ToolTip = Status.Text == "" ? null : Status.Text;
+        Status.Visibility = Status.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         League.Text = card.League;
         Position.Text = card.Count > 1 ? $"{card.Position}/{card.Count}" : "";
         Position.Visibility = card.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         Detail.Text = card.Detail;
         Detail.ToolTip = card.Detail == "" ? null : card.Detail;
         Detail.Visibility = card.Detail == "" ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // The large figure for one side and, for cricket, the overs that go with it: "239/4" and "59.3 ov".
+    private static (string Score, string Overs) Figure(string shown, bool cricket, IReadOnlyList<ScoreInnings>? innings)
+    {
+        if (!cricket) return (shown, "");
+        var (figure, overs) = ScoreText.Split(shown);
+        return innings is { Count: > 0 }
+            ? (ScoreText.Innings([innings[^1]]), overs != "" ? overs : $"{innings[^1].Overs} ov") : (figure, overs);
     }
 }
 
